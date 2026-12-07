@@ -1,0 +1,380 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// 1. AUTHENTICATION, RBAC & STAFF
+// ============================================================================
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  fullName     String
+  phone        String?
+  passwordHash String
+  role         String   // SUPER_ADMIN | CLINIC_MANAGER | DENTIST | DENTAL_ASSISTANT | RECEPTIONIST | ACCOUNTANT | INVENTORY_MANAGER
+  specialty          String?
+  licenseNo          String?
+  bio                String?
+  isActive           Boolean  @default(true)
+  mustChangePassword Boolean  @default(true)
+  lastLoginAt        DateTime?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  appointmentsAsDentist Appointment[]   @relation("DentistAppointments")
+  visitsAsDentist       ClinicalVisit[] @relation("DentistVisits")
+  treatmentPlans        TreatmentPlan[] @relation("DentistPlans")
+  prescriptions         Prescription[]  @relation("Prescriber")
+  labCases              LabCase[]       @relation("LabDentist")
+  paymentsReceived      Payment[]       @relation("PaymentReceiver")
+  auditEvents           AuditEvent[]    @relation("AuditActor")
+}
+
+model Chair {
+  id           String        @id @default(cuid())
+  name         String        @unique
+  room         String
+  isActive     Boolean       @default(true)
+  appointments Appointment[]
+}
+
+// ============================================================================
+// 2. PATIENTS & CLINICAL RECORDS
+// ============================================================================
+
+model Patient {
+  id                    String   @id @default(cuid())
+  patientCode           String   @unique // e.g., FEN-1001
+  fullName              String
+  phone                 String
+  email                 String?
+  dateOfBirth           String?  // ISO YYYY-MM-DD
+  gender                String?
+  address               String?
+  emergencyContactName  String?
+  emergencyContactPhone String?
+  medicalHistory        String?
+  allergies             String?
+  currentMedications    String?
+  medicalAlerts         String?
+  dentalHistory         String?
+  notes                 String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  appointments   Appointment[]
+  visits         ClinicalVisit[]
+  toothRecords   ToothRecord[]
+  perioEntries   PeriodontalEntry[]
+  treatmentPlans TreatmentPlan[]
+  prescriptions  Prescription[]
+  documents      PatientDocument[]
+  invoices       Invoice[]
+  labCases       LabCase[]
+
+  @@index([phone])
+  @@index([fullName])
+}
+
+model Appointment {
+  id              String   @id @default(cuid())
+  patientId       String?
+  patient         Patient? @relation(fields: [patientId], references: [id], onDelete: SetNull)
+  guestName       String?  // For public web booking requests prior to patient matching
+  guestPhone      String?
+  guestEmail      String?
+  dentistId       String?
+  dentist         User?    @relation("DentistAppointments", fields: [dentistId], references: [id], onDelete: SetNull)
+  chairId         String?
+  chair           Chair?   @relation(fields: [chairId], references: [id], onDelete: SetNull)
+  serviceSlug     String
+  serviceName     String
+  appointmentType String   @default("CONSULTATION") // CONSULTATION | TREATMENT | FOLLOW_UP | WALK_IN | EMERGENCY
+  scheduledStart  DateTime
+  scheduledEnd    DateTime
+  status          String   @default("PENDING_REQUEST") // PENDING_REQUEST | CONFIRMED | CHECKED_IN | IN_CHAIR | COMPLETED | CANCELLED | NO_SHOW | WAITLIST
+  source          String   @default("RECEPTION") // PUBLIC_WEB | RECEPTION | WHATSAPP | PHONE
+  isWalkIn        Boolean  @default(false)
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  visit ClinicalVisit?
+
+  @@index([scheduledStart])
+  @@index([status])
+}
+
+model ClinicalVisit {
+  id                      String    @id @default(cuid())
+  patientId               String
+  patient                 Patient   @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  appointmentId           String?   @unique
+  appointment             Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  dentistId               String
+  dentist                 User      @relation("DentistVisits", fields: [dentistId], references: [id])
+  visitDate               DateTime  @default(now())
+  chiefComplaint          String?
+  historyOfPresentIllness String?
+  medicalHistoryReview    String?
+  clinicalExamination     String?
+  diagnosis               String?
+  treatmentPerformed      String?
+  clinicalNotes           String?
+  followUpInstructions    String?
+  status                  String    @default("DRAFT") // DRAFT | FINALIZED
+  finalizedAt             DateTime?
+  amendmentOfId           String?
+  amendmentReason         String?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime @updatedAt
+
+  toothRecords  ToothRecord[]
+  perioEntries  PeriodontalEntry[]
+  prescriptions Prescription[]
+  documents     PatientDocument[]
+}
+
+model ToothRecord {
+  id            String        @id @default(cuid())
+  patientId     String
+  patient       Patient       @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  visitId       String?
+  visit         ClinicalVisit? @relation(fields: [visitId], references: [id], onDelete: SetNull)
+  fdiNumber     Int           // Permanent: 11-48, Primary: 51-85
+  dentitionType String        @default("PERMANENT") // PERMANENT | PRIMARY
+  surfaces      String?       // e.g. "M,O,D"
+  category      String        // EXISTING | PROPOSED | COMPLETED
+  condition     String        // e.g. Caries, Missing, Crown, Implant, RCT, Filling, Extraction
+  procedureName String?
+  notes         String?
+  recordedAt    DateTime      @default(now())
+
+  @@index([patientId, fdiNumber])
+}
+
+model PeriodontalEntry {
+  id                String         @id @default(cuid())
+  patientId         String
+  patient           Patient        @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  visitId           String?
+  visit             ClinicalVisit? @relation(fields: [visitId], references: [id], onDelete: SetNull)
+  fdiNumber         Int
+  probingDepths     String         // e.g. "3,2,3 / 3,2,3" (buccal/lingual 6-point)
+  gingivalMargin    String?
+  bleedingOnProbing Boolean        @default(false)
+  mobility          Int            @default(0) // 0, 1, 2, 3
+  furcation         String?        // None, Grade I, II, III
+  cal               String?        // Clinical Attachment Level
+  notes             String?
+  recordedAt        DateTime       @default(now())
+}
+
+model TreatmentPlan {
+  id                String    @id @default(cuid())
+  patientId         String
+  patient           Patient   @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  dentistId         String
+  dentist           User      @relation("DentistPlans", fields: [dentistId], references: [id])
+  title             String
+  diagnosis         String?
+  affectedTeeth     String?   // Comma-separated FDI numbers
+  procedureName     String
+  priority          String    @default("ROUTINE") // URGENT | HIGH | ROUTINE | ELECTIVE
+  estimatedCostEtb  Float
+  sessionsPlanned   Int       @default(1)
+  sessionsCompleted Int       @default(0)
+  status            String    @default("PROPOSED") // PROPOSED | AWAITING_APPROVAL | APPROVED | IN_PROGRESS | COMPLETED | CANCELLED
+  patientConsent    Boolean   @default(false)
+  consentSignedAt   DateTime?
+  notes             String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  invoices Invoice[]
+}
+
+model Prescription {
+  id           String         @id @default(cuid())
+  patientId    String
+  patient      Patient        @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  visitId      String?
+  visit        ClinicalVisit? @relation(fields: [visitId], references: [id], onDelete: SetNull)
+  prescriberId String
+  prescriber   User           @relation("Prescriber", fields: [prescriberId], references: [id])
+  medication   String
+  dosage       String
+  frequency    String
+  duration     String
+  instructions String?
+  notes        String?
+  issuedAt     DateTime       @default(now())
+}
+
+model PatientDocument {
+  id         String         @id @default(cuid())
+  patientId  String
+  patient    Patient        @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  visitId    String?
+  visit      ClinicalVisit? @relation(fields: [visitId], references: [id], onDelete: SetNull)
+  title      String
+  category   String         // XRAY | INTRAORAL_PHOTO | CONSENT | LAB_RESULT | EXTERNAL_DOC
+  fileUrl    String
+  mimeType   String?
+  notes      String?
+  uploadedAt DateTime       @default(now())
+}
+
+// ============================================================================
+// 3. BILLING, CATALOGUE & FINANCE (ETB)
+// ============================================================================
+
+model ServiceCatalog {
+  id                 String  @id @default(cuid())
+  slug               String  @unique
+  nameEn             String
+  nameAm             String
+  nameOm             String
+  category           String
+  defaultPriceEtb    Float
+  defaultDurationMin Int     @default(30)
+  isActive           Boolean @default(true)
+}
+
+model Invoice {
+  id              String         @id @default(cuid())
+  invoiceNumber   String         @unique // e.g. INV-2026-0001
+  patientId       String
+  patient         Patient        @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  treatmentPlanId String?
+  treatmentPlan   TreatmentPlan? @relation(fields: [treatmentPlanId], references: [id], onDelete: SetNull)
+  subtotalEtb     Float
+  discountEtb     Float          @default(0)
+  discountReason  String?
+  totalEtb        Float
+  paidEtb         Float          @default(0)
+  balanceEtb      Float
+  status          String         @default("UNPAID") // UNPAID | PARTIAL | PAID | REFUNDED | VOID
+  notes           String?
+  issuedAt        DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  items    InvoiceItem[]
+  payments Payment[]
+}
+
+model InvoiceItem {
+  id          String  @id @default(cuid())
+  invoiceId   String
+  invoice     Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  description String
+  toothRef    String?
+  quantity    Int     @default(1)
+  unitPrice   Float
+  lineTotal   Float
+}
+
+model Payment {
+  id              String   @id @default(cuid())
+  receiptNumber   String   @unique // e.g. RCP-2026-0001
+  invoiceId       String
+  invoice         Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  amountEtb       Float
+  method          String   // CASH | TELEBIRR | CBE_BIRR | BANK_TRANSFER | POS_CARD
+  referenceNumber String?
+  receivedById    String
+  receivedBy      User     @relation("PaymentReceiver", fields: [receivedById], references: [id])
+  isRefund        Boolean  @default(false)
+  notes           String?
+  paidAt          DateTime @default(now())
+}
+
+// ============================================================================
+// 4. INVENTORY, LAB CASES, SETTINGS & AUDIT
+// ============================================================================
+
+model InventoryItem {
+  id             String              @id @default(cuid())
+  sku            String              @unique
+  name           String
+  category       String
+  supplier       String?
+  unit           String              // Box, Pack, Bottle, Piece, Syringe
+  quantityOnHand Int                 @default(0)
+  reorderLevel   Int                 @default(5)
+  unitCostEtb    Float               @default(0)
+  expiryDate     String?             // YYYY-MM-DD
+  updatedAt      DateTime            @updatedAt
+  movements      InventoryMovement[]
+}
+
+model InventoryMovement {
+  id         String        @id @default(cuid())
+  itemId     String
+  item       InventoryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  type       String        // RECEIVE | ISSUE | ADJUSTMENT
+  quantity   Int
+  reason     String?
+  recordedAt DateTime      @default(now())
+}
+
+model LabCase {
+  id               String   @id @default(cuid())
+  patientId        String
+  patient          Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  dentistId        String
+  dentist          User     @relation("LabDentist", fields: [dentistId], references: [id])
+  procedure        String
+  laboratoryName   String
+  submissionDate   String   // YYYY-MM-DD
+  expectedDelivery String?  // YYYY-MM-DD
+  status           String   @default("ORDERED") // ORDERED | IN_LAB | DELIVERED | FITTED | CANCELLED
+  costEtb          Float    @default(0)
+  notes            String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+}
+
+model ContactMessage {
+  id        String   @id @default(cuid())
+  name      String
+  phone     String
+  email     String?
+  subject   String?
+  message   String
+  status    String   @default("NEW") // NEW | READ | REPLIED
+  createdAt DateTime @default(now())
+}
+
+model ClinicSetting {
+  id                 String @id @default("default")
+  clinicName         String @default("Fenan Dental Clinic")
+  phone              String @default("+251 912 819 999")
+  email              String @default("support@fenandentalclinic.com")
+  address            String @default("Goro Adebabay / Goro Square (Mesgid), Addis Ababa, Ethiopia")
+  workingHours       String @default("Mon - Sat: 8:30 AM - 6:00 PM (To be confirmed by clinic)")
+  defaultSlotMinutes Int    @default(30)
+  paymentMethods     String @default("Cash, Telebirr, CBE Birr, Bank Transfer")
+}
+
+model AuditEvent {
+  id         String   @id @default(cuid())
+  actorId    String?
+  actor      User?    @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  actorRole  String
+  action     String   // e.g. LOGIN, PATIENT_CREATE, RECORD_FINALIZE, PAYMENT_RECORD
+  entityType String
+  entityId   String?
+  details    String?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([entityType, entityId])
+}
+
