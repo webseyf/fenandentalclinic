@@ -30,14 +30,11 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
-.env*
-!.env.example
+# env files (included intentionally for private repo deployment)
+# .env*
 
-# database & private clinical storage
-prisma/*.db
+# database journals & local archive
 prisma/*.db-journal
-/storage/
 docs.zip
 
 # vercel
