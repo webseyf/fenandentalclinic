@@ -31,7 +31,8 @@ yarn-error.log*
 .pnpm-debug.log*
 
 # env files (never commit real DB credentials or secrets to GitHub)
-.env*
+.env
+.env.*
 !.env.example
 
 # database files & local archive
