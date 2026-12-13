@@ -1,13 +1,11 @@
 "use client";
 
 import React, { useState } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Lock, ArrowLeft } from "lucide-react";
 import { FenanLogo } from "@/components/brand/FenanLogo";
 
 export default function AppLoginPage() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -23,12 +21,17 @@ export default function AppLoginPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Sign in failed");
+      const rawText = await res.text();
+      let data: { error?: string } = {};
+      try {
+        data = rawText ? (JSON.parse(rawText) as { error?: string }) : {};
+      } catch {
+        data = { error: `Server returned HTTP ${res.status}. Check /api/health.` };
       }
-      router.push("/app");
-      router.refresh();
+      if (!res.ok) {
+        throw new Error(data.error || `Sign in failed (HTTP ${res.status})`);
+      }
+      window.location.assign("/app");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Sign in failed");
     } finally {

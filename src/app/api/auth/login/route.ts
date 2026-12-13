@@ -148,9 +148,11 @@ export async function POST(req: Request) {
       },
     });
 
-    const isHttps =
-      req.url.startsWith("https://") ||
-      req.headers.get("x-forwarded-proto") === "https";
+    const originHeader = req.headers.get("origin") || req.headers.get("referer") || "";
+    const isHttps = originHeader
+      ? originHeader.startsWith("https://")
+      : req.url.startsWith("https://") ||
+        req.headers.get("x-forwarded-proto") === "https";
 
     res.cookies.set(SESSION_COOKIE_NAME, token, {
       httpOnly: true,

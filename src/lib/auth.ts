@@ -115,10 +115,11 @@ export function clearLoginFailures(key: string) {
 export function assertSameOrigin(req: Request): boolean {
   const origin = req.headers.get("origin");
   const host = req.headers.get("host");
-  if (!origin || !host) return true;
+  const fwdHost = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+  if (!origin || (!host && !fwdHost)) return true;
   try {
     const originHost = new URL(origin).host;
-    return originHost === host;
+    return originHost === host || (Boolean(fwdHost) && originHost === fwdHost);
   } catch {
     return false;
   }
