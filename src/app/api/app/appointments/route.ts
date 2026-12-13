@@ -15,11 +15,15 @@ export async function GET() {
         orderBy: { scheduledStart: "asc" },
       }),
       prisma.user.findMany({
-        where: { role: { in: ["DENTIST", "SUPER_ADMIN"] }, isActive: true },
+        where: { isActive: true, OR: [{ isDentist: true }, { role: "DENTIST" }] },
         select: { id: true, fullName: true, specialty: true },
+        orderBy: { fullName: "asc" },
       }),
-      prisma.chair.findMany({ where: { isActive: true } }),
-      prisma.serviceCatalog.findMany({ where: { isActive: true } }),
+      prisma.chair.findMany({ where: { isActive: true }, orderBy: { name: "asc" } }),
+      prisma.serviceCatalog.findMany({
+        where: { isActive: true, isArchived: false },
+        orderBy: { nameEn: "asc" },
+      }),
       prisma.patient.findMany({
         select: { id: true, patientCode: true, fullName: true, phone: true },
         orderBy: { fullName: "asc" },

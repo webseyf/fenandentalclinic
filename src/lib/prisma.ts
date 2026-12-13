@@ -1,22 +1,33 @@
-import path from "node:path";
 import { PrismaClient } from "@prisma/client";
-
-const dbUrl =
-  process.env.DATABASE_URL && process.env.DATABASE_URL.startsWith("file:")
-    ? process.env.DATABASE_URL
-    : `file:${path.resolve(process.cwd(), "prisma", "dev.db")}`;
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
 };
 
-export const prisma =
-  globalForPrisma.prisma ??
-  new PrismaClient({
-    datasourceUrl: dbUrl,
+function createPrismaClient() {
+  return new PrismaClient({
     log: process.env.NODE_ENV === "development" ? ["error", "warn"] : ["error"],
   });
+}
 
-if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.prisma = prisma;
+// Always reuse a single PrismaClient across requests/reloads (critical for cPanel max_user_connections)
+export const prisma = globalForPrisma.prisma ?? createPrismaClient();
+globalForPrisma.prisma = prisma;
+
+export async function checkDatabaseHealth(): Promise<{
+  connected: boolean;
+  latencyMs: number;
+  error?: string;
+}> {
+  const start = Date.now();
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    return { connected: true, latencyMs: Date.now() - start };
+  } catch (err) {
+    return {
+      connected: false,
+      latencyMs: Date.now() - start,
+      error: err instanceof Error ? err.message : "Database unreachable",
+    };
+  }
 }

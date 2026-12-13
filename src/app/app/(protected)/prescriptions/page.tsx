@@ -1,7 +1,14 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Plus, Printer } from "lucide-react";
+import { Pill, Plus, Printer } from "lucide-react";
+import {
+  AlertBanner,
+  Button,
+  EmptyState,
+  PageHeader,
+  inputClass,
+} from "@/components/ui/ClinicUI";
 
 interface RxRow {
   id: string;
@@ -30,7 +37,8 @@ export default function PrescriptionsPage() {
   const [frequency, setFrequency] = useState("");
   const [duration, setDuration] = useState("");
   const [instructions, setInstructions] = useState("");
-  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [alert, setAlert] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
   async function loadData() {
     const res = await fetch("/api/app/prescriptions");
@@ -42,69 +50,80 @@ export default function PrescriptionsPage() {
   }
 
   useEffect(() => {
-    loadData();
+    queueMicrotask(() => {
+      void loadData();
+    });
   }, []);
 
   async function handleIssue(e: React.FormEvent) {
     e.preventDefault();
-    setError("");
-    const res = await fetch("/api/app/prescriptions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        patientId,
-        medication,
-        dosage,
-        frequency,
-        duration,
-        instructions,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error || "Only authorized clinicians can issue prescriptions.");
-      return;
+    setSaving(true);
+    setAlert(null);
+    try {
+      const res = await fetch("/api/app/prescriptions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          patientId,
+          medication,
+          dosage,
+          frequency,
+          duration,
+          instructions,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Only authorized clinicians can issue prescriptions.");
+      }
+      setMedication("");
+      setDosage("");
+      setFrequency("");
+      setDuration("");
+      setInstructions("");
+      setAlert({ type: "success", message: "Prescription issued and logged." });
+      loadData();
+    } catch (err) {
+      setAlert({
+        type: "error",
+        message: err instanceof Error ? err.message : "Failed to issue prescription",
+      });
+    } finally {
+      setSaving(false);
     }
-    setMedication("");
-    setDosage("");
-    setFrequency("");
-    setDuration("");
-    setInstructions("");
-    loadData();
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="font-serif text-3xl font-semibold text-[#123524]">Prescriptions</h1>
-          <p className="text-xs text-[#55615B]">
-            Clinician-issued prescriptions (strictly requires Dentist/Super Admin authorization).
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => window.print()}
-          className="no-print inline-flex items-center gap-1.5 rounded-full border border-[#DDD5C7] bg-white px-4 py-2 text-xs font-medium text-[#123524]"
-        >
-          <Printer className="h-3.5 w-3.5" /> Print View
-        </button>
-      </div>
+      <PageHeader
+        title="Prescriptions"
+        subtitle="Clinician-issued prescriptions (strictly requires Dentist or Super Admin authorization)."
+        actions={
+          <Button variant="secondary" onClick={() => window.print()}>
+            <Printer className="h-3.5 w-3.5" /> Print View
+          </Button>
+        }
+      />
+
+      {alert && (
+        <AlertBanner
+          type={alert.type}
+          message={alert.message}
+          onDismiss={() => setAlert(null)}
+        />
+      )}
 
       <form
         onSubmit={handleIssue}
-        className="no-print rounded-2xl border border-[#DDD5C7] bg-white p-5 space-y-4"
+        className="no-print rounded-2xl border border-[#CBD5E1] bg-white p-5 space-y-4 text-xs"
       >
-        <h2 className="font-serif text-xl font-semibold text-[#123524]">
-          Issue New Prescription
-        </h2>
-        {error && <p className="rounded-xl bg-red-50 px-4 py-2 text-xs text-red-700">{error}</p>}
+        <h2 className="text-base font-bold text-[#0A2540]">Issue New Prescription</h2>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <select
             required
             value={patientId}
             onChange={(e) => setPatientId(e.target.value)}
-            className="rounded-xl border border-[#DDD5C7] bg-[#FAF7F2] px-3 py-2 text-xs"
+            className={inputClass}
           >
             <option value="">Select Patient...</option>
             {patients.map((p) => (
@@ -119,7 +138,7 @@ export default function PrescriptionsPage() {
             placeholder="Medication (Clinician-specified)"
             value={medication}
             onChange={(e) => setMedication(e.target.value)}
-            className="rounded-xl border border-[#DDD5C7] bg-[#FAF7F2] px-3 py-2 text-xs"
+            className={inputClass}
           />
           <input
             type="text"
@@ -127,7 +146,7 @@ export default function PrescriptionsPage() {
             placeholder="Dosage (e.g., 500mg)"
             value={dosage}
             onChange={(e) => setDosage(e.target.value)}
-            className="rounded-xl border border-[#DDD5C7] bg-[#FAF7F2] px-3 py-2 text-xs"
+            className={inputClass}
           />
           <input
             type="text"
@@ -135,7 +154,7 @@ export default function PrescriptionsPage() {
             placeholder="Frequency (e.g., TID / every 8h)"
             value={frequency}
             onChange={(e) => setFrequency(e.target.value)}
-            className="rounded-xl border border-[#DDD5C7] bg-[#FAF7F2] px-3 py-2 text-xs"
+            className={inputClass}
           />
           <input
             type="text"
@@ -143,53 +162,51 @@ export default function PrescriptionsPage() {
             placeholder="Duration (e.g., 5 days)"
             value={duration}
             onChange={(e) => setDuration(e.target.value)}
-            className="rounded-xl border border-[#DDD5C7] bg-[#FAF7F2] px-3 py-2 text-xs"
+            className={inputClass}
           />
           <input
             type="text"
             placeholder="Instructions (e.g., After meals)"
             value={instructions}
             onChange={(e) => setInstructions(e.target.value)}
-            className="rounded-xl border border-[#DDD5C7] bg-[#FAF7F2] px-3 py-2 text-xs"
+            className={inputClass}
           />
         </div>
-        <button
-          type="submit"
-          className="inline-flex items-center gap-1.5 rounded-full bg-[#123524] px-5 py-2 text-xs font-medium text-white"
-        >
-          <Plus className="h-3.5 w-3.5 text-[#B88E3D]" /> Issue Prescription
-        </button>
+        <Button type="submit" loading={saving}>
+          <Plus className="h-3.5 w-3.5" /> Issue Prescription
+        </Button>
       </form>
 
-      <div className="space-y-3">
-        {prescriptions.length === 0 ? (
-          <p className="rounded-2xl border border-[#E2E6E4] bg-white p-6 text-center text-xs text-[#55615B]">
-            No prescriptions issued yet.
-          </p>
-        ) : (
-          prescriptions.map((rx) => (
+      {prescriptions.length === 0 ? (
+        <EmptyState
+          icon={<Pill className="h-5 w-5" />}
+          title="No prescriptions issued yet"
+          description="Authorized clinicians can issue patient prescriptions above."
+        />
+      ) : (
+        <div className="space-y-3">
+          {prescriptions.map((rx) => (
             <div
               key={rx.id}
-              className="rounded-2xl border border-[#E2E6E4] bg-white p-5 text-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
+              className="rounded-2xl border border-[#E2E8F0] bg-white p-5 text-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
             >
               <div>
-                <p className="font-semibold text-[#123524]">
+                <p className="font-bold text-[#0A2540]">
                   {rx.medication} — {rx.dosage} ({rx.frequency}, {rx.duration})
                 </p>
-                <p className="text-[#55615B]">
+                <p className="text-[#475569]">
                   Patient: {rx.patient.patientCode} {rx.patient.fullName} · Prescriber:{" "}
                   {rx.prescriber.fullName}
                 </p>
-                {rx.instructions && <p className="mt-1 text-[#1E2421]">{rx.instructions}</p>}
+                {rx.instructions && <p className="mt-1 text-[#0F172A]">{rx.instructions}</p>}
               </div>
-              <span className="font-mono text-[11px] text-[#55615B]">
+              <span className="font-mono text-[11px] text-[#475569]">
                 {new Date(rx.issuedAt).toLocaleDateString()}
               </span>
             </div>
-          ))
-        )}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
-

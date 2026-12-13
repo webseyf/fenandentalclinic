@@ -80,54 +80,54 @@ export default function ContactPage() {
 
   return (
     <PublicShell>
-      <section className="border-b border-[#DDD5C7] bg-[#FAF7F2] py-16 lg:py-20">
+      <section className="border-b border-[#E2E8F0] bg-[#F7F9FC] py-16 lg:py-20">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#B88E3D]">
+          <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#0B63CE]">
             {t.contactSection.eyebrow}
           </p>
-          <h1 className="mt-3 max-w-3xl font-serif text-4xl font-semibold text-[#123524] sm:text-5xl">
+          <h1 className="mt-3 max-w-3xl text-4xl font-bold text-[#0A2540] sm:text-5xl">
             {t.contactSection.title}
           </h1>
 
           <div className="mt-12 grid grid-cols-1 gap-12 lg:grid-cols-12">
             {/* Left Info & Map */}
             <div className="lg:col-span-5 space-y-6">
-              <div className="space-y-4 rounded-2xl border border-[#DDD5C7] bg-white/80 p-6 text-sm">
+              <div className="space-y-4 rounded-2xl border border-[#E2E8F0] bg-white p-6 text-sm shadow-sm">
                 <div className="flex items-start gap-3">
-                  <MapPin className="mt-0.5 h-5 w-5 text-[#B88E3D]" />
+                  <MapPin className="mt-0.5 h-5 w-5 text-[#0B63CE]" />
                   <div>
-                    <p className="font-semibold text-[#123524]">{t.contactSection.addressLabel}</p>
-                    <p className="text-[#55615B]">{pick(CLINIC_INFO.address)}</p>
+                    <p className="font-semibold text-[#0A2540]">{t.contactSection.addressLabel}</p>
+                    <p className="text-[#475569]">{pick(CLINIC_INFO.address)}</p>
                   </div>
                 </div>
                 <div className="flex items-start gap-3">
-                  <Phone className="mt-0.5 h-5 w-5 text-[#B88E3D]" />
+                  <Phone className="mt-0.5 h-5 w-5 text-[#0B63CE]" />
                   <div>
-                    <p className="font-semibold text-[#123524]">{t.contactSection.phoneLabel}</p>
-                    <a href={CLINIC_INFO.phoneTel} className="text-[#55615B] hover:text-[#123524]">
+                    <p className="font-semibold text-[#0A2540]">{t.contactSection.phoneLabel}</p>
+                    <a href={CLINIC_INFO.phoneTel} className="text-[#475569] hover:text-[#0B63CE]">
                       {CLINIC_INFO.phoneInternational} ({CLINIC_INFO.phoneDisplay})
                     </a>
                   </div>
                 </div>
                 <div className="flex items-start gap-3">
-                  <Mail className="mt-0.5 h-5 w-5 text-[#B88E3D]" />
+                  <Mail className="mt-0.5 h-5 w-5 text-[#0B63CE]" />
                   <div>
-                    <p className="font-semibold text-[#123524]">{t.contactSection.emailLabel}</p>
-                    <a href={`mailto:${CLINIC_INFO.email}`} className="text-[#55615B] hover:text-[#123524]">
+                    <p className="font-semibold text-[#0A2540]">{t.contactSection.emailLabel}</p>
+                    <a href={`mailto:${CLINIC_INFO.email}`} className="text-[#475569] hover:text-[#0B63CE]">
                       {CLINIC_INFO.email}
                     </a>
                   </div>
                 </div>
                 <div className="flex items-start gap-3">
-                  <Clock className="mt-0.5 h-5 w-5 text-[#B88E3D]" />
+                  <Clock className="mt-0.5 h-5 w-5 text-[#0B63CE]" />
                   <div>
-                    <p className="font-semibold text-[#123524]">{t.contactSection.hoursLabel}</p>
-                    <p className="text-[#55615B]">{pick(CLINIC_INFO.hours)}</p>
+                    <p className="font-semibold text-[#0A2540]">{t.contactSection.hoursLabel}</p>
+                    <p className="text-[#475569]">{pick(CLINIC_INFO.hours)}</p>
                   </div>
                 </div>
               </div>
 
-              <div className="overflow-hidden rounded-2xl border border-[#DDD5C7]">
+              <div className="overflow-hidden rounded-2xl border border-[#E2E8F0]">
                 <iframe
                   title="Fenan Dental Clinic — Goro Adebabay"
                   src={CLINIC_INFO.mapsEmbedUrl}
@@ -139,7 +139,7 @@ export default function ContactPage() {
                 href={CLINIC_INFO.mapsShortUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 text-xs font-semibold text-[#0E291D] underline decoration-[#C59B43] underline-offset-4"
+                className="inline-flex items-center gap-2 text-xs font-semibold text-[#0B63CE] hover:underline"
               >
                 Open Exact Pin in Google Maps
               </a>
@@ -147,14 +147,14 @@ export default function ContactPage() {
 
             {/* Right Contact Form */}
             <div className="lg:col-span-7">
-              <div className="rounded-3xl border border-[#DDD5C7] bg-white/85 p-7 sm:p-10">
-                <h2 className="font-serif text-2xl font-semibold text-[#123524]">
+              <div className="rounded-3xl border border-[#E2E8F0] bg-white p-7 sm:p-10 shadow-sm">
+                <h2 className="text-2xl font-bold text-[#0A2540]">
                   {formLabels.formTitle}
                 </h2>
 
                 {status === "sent" ? (
-                  <div className="mt-6 rounded-2xl border border-[#1E8E54]/30 bg-[#1E8E54]/10 p-6 text-sm text-[#123524] flex items-start gap-3">
-                    <CheckCircle2 className="h-5 w-5 shrink-0 text-[#1E8E54]" />
+                  <div className="mt-6 rounded-2xl border border-emerald-200 bg-emerald-50 p-6 text-sm text-[#0A2540] flex items-start gap-3">
+                    <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
                     <span>{formLabels.sent}</span>
                   </div>
                 ) : (
@@ -166,7 +166,7 @@ export default function ContactPage() {
                     )}
                     <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
                       <div>
-                        <label className="block text-xs font-semibold text-[#123524]">
+                        <label className="block text-xs font-bold text-[#0A2540]">
                           {formLabels.name}
                         </label>
                         <input
@@ -174,11 +174,11 @@ export default function ContactPage() {
                           required
                           value={name}
                           onChange={(e) => setName(e.target.value)}
-                          className="mt-1.5 w-full rounded-xl border border-[#DDD5C7] bg-[#FAF7F2] px-4 py-2.5 text-sm focus:border-[#123524] focus:outline-none"
+                          className="mt-1.5 w-full rounded-xl border border-[#CBD5E1] bg-[#F7F9FC] px-4 py-2.5 text-sm focus:border-[#0B63CE] focus:bg-white focus:outline-none"
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-semibold text-[#123524]">
+                        <label className="block text-xs font-bold text-[#0A2540]">
                           {formLabels.phone}
                         </label>
                         <input
@@ -187,36 +187,36 @@ export default function ContactPage() {
                           value={phone}
                           onChange={(e) => setPhone(e.target.value)}
                           placeholder="+251 912 819 999"
-                          className="mt-1.5 w-full rounded-xl border border-[#DDD5C7] bg-[#FAF7F2] px-4 py-2.5 text-sm focus:border-[#123524] focus:outline-none"
+                          className="mt-1.5 w-full rounded-xl border border-[#CBD5E1] bg-[#F7F9FC] px-4 py-2.5 text-sm focus:border-[#0B63CE] focus:bg-white focus:outline-none"
                         />
                       </div>
                     </div>
                     <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
                       <div>
-                        <label className="block text-xs font-semibold text-[#123524]">
+                        <label className="block text-xs font-bold text-[#0A2540]">
                           {formLabels.email}
                         </label>
                         <input
                           type="email"
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
-                          className="mt-1.5 w-full rounded-xl border border-[#DDD5C7] bg-[#FAF7F2] px-4 py-2.5 text-sm focus:border-[#123524] focus:outline-none"
+                          className="mt-1.5 w-full rounded-xl border border-[#CBD5E1] bg-[#F7F9FC] px-4 py-2.5 text-sm focus:border-[#0B63CE] focus:bg-white focus:outline-none"
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-semibold text-[#123524]">
+                        <label className="block text-xs font-bold text-[#0A2540]">
                           {formLabels.subject}
                         </label>
                         <input
                           type="text"
                           value={subject}
                           onChange={(e) => setSubject(e.target.value)}
-                          className="mt-1.5 w-full rounded-xl border border-[#DDD5C7] bg-[#FAF7F2] px-4 py-2.5 text-sm focus:border-[#123524] focus:outline-none"
+                          className="mt-1.5 w-full rounded-xl border border-[#CBD5E1] bg-[#F7F9FC] px-4 py-2.5 text-sm focus:border-[#0B63CE] focus:bg-white focus:outline-none"
                         />
                       </div>
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-[#123524]">
+                      <label className="block text-xs font-bold text-[#0A2540]">
                         {formLabels.message}
                       </label>
                       <textarea
@@ -224,15 +224,15 @@ export default function ContactPage() {
                         required
                         value={message}
                         onChange={(e) => setMessage(e.target.value)}
-                        className="mt-1.5 w-full rounded-xl border border-[#DDD5C7] bg-[#FAF7F2] px-4 py-2.5 text-sm focus:border-[#123524] focus:outline-none"
+                        className="mt-1.5 w-full rounded-xl border border-[#CBD5E1] bg-[#F7F9FC] px-4 py-2.5 text-sm focus:border-[#0B63CE] focus:bg-white focus:outline-none"
                       />
                     </div>
                     <button
                       type="submit"
                       disabled={status === "sending"}
-                      className="inline-flex items-center gap-2 rounded-full bg-[#123524] px-7 py-3 text-sm font-medium text-[#FAF7F2] hover:bg-[#0B2217] disabled:opacity-60"
+                      className="inline-flex items-center gap-2 rounded-full bg-[#0B63CE] px-7 py-3 text-sm font-semibold text-white hover:bg-[#094FA6] disabled:opacity-60 cursor-pointer"
                     >
-                      <Send className="h-4 w-4 text-[#B88E3D]" />
+                      <Send className="h-4 w-4" />
                       {status === "sending" ? formLabels.sending : formLabels.send}
                     </button>
                   </form>

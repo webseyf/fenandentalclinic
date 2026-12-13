@@ -20,10 +20,10 @@ export default async function OdontogramLauncherPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-serif text-3xl font-semibold text-[#123524]">
+        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#0A2540]">
           Interactive Dental Chart (Odontogram)
         </h1>
-        <p className="text-xs text-[#55615B]">
+        <p className="mt-1 text-xs text-[#475569]">
           Select a patient to open their FDI two-digit permanent/primary odontogram and periodontal chart.
         </p>
       </div>
@@ -33,15 +33,15 @@ export default async function OdontogramLauncherPage() {
           <Link
             key={p.id}
             href={`/app/patients/${p.id}`}
-            className="flex items-center justify-between rounded-2xl border border-[#E2E6E4] bg-white p-5 transition-colors hover:border-[#123524]"
+            className="flex items-center justify-between rounded-2xl border border-[#E2E8F0] bg-white p-5 transition-all hover:border-[#0B63CE] hover:shadow-sm"
           >
             <div>
-              <p className="font-mono text-xs font-semibold text-[#B88E3D]">{p.patientCode}</p>
-              <p className="mt-1 font-serif text-lg font-semibold text-[#123524]">{p.fullName}</p>
-              <p className="text-xs text-[#55615B]">{p.phone}</p>
+              <p className="font-mono text-xs font-bold text-[#0B63CE]">{p.patientCode}</p>
+              <p className="mt-1 text-base font-bold text-[#0A2540]">{p.fullName}</p>
+              <p className="text-xs text-[#475569]">{p.phone}</p>
             </div>
-            <div className="flex items-center gap-1 text-xs font-semibold text-[#123524]">
-              <Activity className="h-4 w-4 text-[#B88E3D]" />
+            <div className="flex items-center gap-1 text-xs font-semibold text-[#0B63CE]">
+              <Activity className="h-4 w-4" />
               <ArrowRight className="h-4 w-4" />
             </div>
           </Link>
@@ -50,4 +50,3 @@ export default async function OdontogramLauncherPage() {
     </div>
   );
 }
-

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import {
@@ -13,14 +13,39 @@ import {
   ChevronDown,
   MessageCircle,
   ShieldCheck,
+  Star,
+  Quote,
 } from "lucide-react";
 import { PublicShell } from "@/components/public/PublicShell";
 import { useLanguage } from "@/lib/i18n/context";
 import { CLINIC_INFO, CLINIC_VIDEOS, SERVICES_DATA } from "@/lib/clinic-data";
 
+interface PublicTestimonial {
+  id: string;
+  rating: number;
+  message: string;
+  authorLabel: string;
+  serviceSlug: string | null;
+  publishedAt: string;
+}
+
 export function HomePageClient() {
   const { t, pick } = useLanguage();
   const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const [testimonials, setTestimonials] = useState<PublicTestimonial[]>([]);
+  const [showTestimonials, setShowTestimonials] = useState(true);
+
+  useEffect(() => {
+    fetch("/api/public/feedback")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d) {
+          setTestimonials(d.testimonials || []);
+          setShowTestimonials(d.showTestimonialsOnHome ?? true);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   return (
     <PublicShell>
@@ -354,6 +379,61 @@ export function HomePageClient() {
           </div>
         </div>
       </section>
+
+      {/* 7b. APPROVED PATIENT TESTIMONIALS */}
+      {showTestimonials && testimonials.length > 0 && (
+        <section className="border-b border-[#E2E8F0] bg-[#F7F9FC]">
+          <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8 lg:py-20">
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#0B63CE]">
+                  Patient Experiences
+                </p>
+                <h2 className="mt-2 text-3xl font-bold text-[#0A2540] sm:text-4xl">
+                  What Our Patients Say
+                </h2>
+              </div>
+              <Link
+                href="/feedback"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B63CE] hover:underline"
+              >
+                Share Your Experience <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+            <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+              {testimonials.slice(0, 6).map((item) => (
+                <div
+                  key={item.id}
+                  className="flex flex-col justify-between rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-sm"
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-0.5">
+                        {Array.from({ length: item.rating }).map((_, idx) => (
+                          <Star
+                            key={idx}
+                            className="h-4 w-4 fill-amber-400 text-amber-400"
+                          />
+                        ))}
+                      </div>
+                      <Quote className="h-4 w-4 text-[#0B63CE]/40" />
+                    </div>
+                    <p className="text-sm leading-relaxed text-[#475569]">
+                      &ldquo;{item.message}&rdquo;
+                    </p>
+                  </div>
+                  <div className="mt-5 border-t border-[#F1F5F9] pt-3 flex items-center justify-between text-xs">
+                    <span className="font-bold text-[#0A2540]">{item.authorLabel}</span>
+                    <span className="text-[#64748B]">
+                      {new Date(item.publishedAt).toLocaleDateString()}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* 8. FAQ */}
       <section className="border-b border-[#E2E8F0] bg-[#F7F9FC]">

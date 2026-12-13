@@ -61,7 +61,9 @@ export default function ReceptionPage() {
   }
 
   useEffect(() => {
-    loadData();
+    queueMicrotask(() => {
+      void loadData();
+    });
   }, []);
 
   async function updateStatus(id: string, status: string) {

@@ -95,7 +95,7 @@ export default function RootLayout({
       lang="en"
       className={`${inter.variable} ${jetbrainsMono.variable} ${notoEthiopic.variable} h-full`}
     >
-      <body className="min-h-full flex flex-col bg-[#F8F4EC] text-[#191F1C]">
+      <body className="min-h-full flex flex-col bg-[#F7F9FC] text-[#0F172A]">
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(dentistSchema) }}

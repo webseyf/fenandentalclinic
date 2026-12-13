@@ -19,39 +19,39 @@ function JournalArticleInner() {
 
   return (
     <PublicShell>
-      <article className="border-b border-[#DDD5C7] bg-[#FAF7F2] py-16 lg:py-20">
+      <article className="border-b border-[#E2E8F0] bg-[#F7F9FC] py-16 lg:py-20">
         <div className="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8">
           <Link
             href="/journal"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#55615B] hover:text-[#123524]"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#475569] hover:text-[#0B63CE] transition-colors"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             {t.nav.journal}
           </Link>
 
-          <p className="mt-6 text-xs font-semibold uppercase tracking-[0.2em] text-[#B88E3D]">
+          <p className="mt-6 text-xs font-semibold uppercase tracking-[0.2em] text-[#0B63CE]">
             {pick(article.category)} · {article.readTime}
           </p>
-          <h1 className="mt-3 font-serif text-4xl font-semibold leading-tight text-[#123524] sm:text-5xl">
+          <h1 className="mt-3 font-serif text-4xl font-semibold leading-tight text-[#0A2540] sm:text-5xl">
             {pick(article.title)}
           </h1>
 
-          <div className="mt-8 space-y-6 text-base leading-relaxed text-[#1E2421]">
+          <div className="mt-8 space-y-6 text-base leading-relaxed text-[#1E293B]">
             {(article.body[locale] || article.body.en).map((para, idx) => (
               <p key={idx}>{para}</p>
             ))}
           </div>
 
-          <div className="mt-12 rounded-2xl border border-[#DDD5C7] bg-[#EFE9DD]/70 p-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm font-medium text-[#123524]">
+          <div className="mt-12 rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-sm flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm font-medium text-[#0A2540]">
               {t.hero.tagline}
             </p>
             <Link
               href="/book"
-              className="inline-flex items-center gap-2 rounded-full bg-[#123524] px-6 py-2.5 text-sm font-medium text-[#FAF7F2]"
+              className="inline-flex items-center gap-2 rounded-full bg-[#0B63CE] px-6 py-2.5 text-sm font-semibold text-white hover:bg-[#0952AD] transition-colors"
             >
               {t.nav.bookCta}
-              <ArrowRight className="h-4 w-4 text-[#B88E3D]" />
+              <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
         </div>

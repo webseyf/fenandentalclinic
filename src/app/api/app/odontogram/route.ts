@@ -24,6 +24,13 @@ export async function POST(req: Request) {
       );
     }
 
+    if (!["EXISTING", "PROPOSED", "COMPLETED"].includes(category)) {
+      return NextResponse.json(
+        { error: "category must be EXISTING, PROPOSED, or COMPLETED." },
+        { status: 400 }
+      );
+    }
+
     const record = await prisma.toothRecord.create({
       data: {
         patientId,

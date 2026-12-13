@@ -19,8 +19,9 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const match = document.cookie.match(/(?:^|;\s*)fenan_lang=(en|am|om)/);
     if (match && (match[1] === "en" || match[1] === "am" || match[1] === "om")) {
-      setLocaleState(match[1]);
-      document.documentElement.lang = match[1];
+      const saved = match[1];
+      document.documentElement.lang = saved;
+      queueMicrotask(() => setLocaleState(saved));
     }
   }, []);
 

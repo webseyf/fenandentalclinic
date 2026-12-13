@@ -92,12 +92,12 @@ export default function PatientGuidePage() {
 
   return (
     <PublicShell>
-      <section className="border-b border-[#DDD5C7] bg-[#FAF7F2] py-16 lg:py-20">
+      <section className="border-b border-[#E2E8F0] bg-[#F7F9FC] py-16 lg:py-20">
         <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#B88E3D]">
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#0B63CE]">
             {copy.eyebrow}
           </p>
-          <h1 className="mt-3 font-serif text-4xl font-semibold text-[#123524] sm:text-5xl">
+          <h1 className="mt-3 font-serif text-4xl font-semibold text-[#0A2540] sm:text-5xl">
             {copy.title}
           </h1>
 
@@ -107,13 +107,13 @@ export default function PatientGuidePage() {
               return (
                 <div
                   key={sec.title}
-                  className="rounded-2xl border border-[#DDD5C7] bg-white/80 p-7"
+                  className="rounded-2xl border border-[#E2E8F0] bg-white p-7 shadow-sm"
                 >
-                  <Icon className="h-6 w-6 text-[#B88E3D]" />
-                  <h2 className="mt-4 font-serif text-2xl font-semibold text-[#123524]">
+                  <Icon className="h-6 w-6 text-[#0B63CE]" />
+                  <h2 className="mt-4 font-serif text-2xl font-semibold text-[#0A2540]">
                     {sec.title}
                   </h2>
-                  <p className="mt-3 text-sm leading-relaxed text-[#55615B]">
+                  <p className="mt-3 text-sm leading-relaxed text-[#475569]">
                     {sec.body}
                   </p>
                 </div>
@@ -124,10 +124,10 @@ export default function PatientGuidePage() {
           <div className="mt-12 text-center">
             <Link
               href="/book"
-              className="inline-flex items-center gap-2 rounded-full bg-[#123524] px-7 py-3.5 text-sm font-medium text-[#FAF7F2] hover:bg-[#0B2217]"
+              className="inline-flex items-center gap-2 rounded-full bg-[#0B63CE] px-7 py-3.5 text-sm font-semibold text-white hover:bg-[#0952AD] transition-colors"
             >
               {t.nav.bookCta}
-              <ArrowRight className="h-4 w-4 text-[#B88E3D]" />
+              <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
         </div>

@@ -30,11 +30,14 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (included intentionally for private repo deployment)
-# .env*
+# env files (never commit real DB credentials or secrets to GitHub)
+.env*
+!.env.example
 
-# database journals & local archive
+# database files & local archive
+prisma/*.db
 prisma/*.db-journal
+/storage/
 docs.zip
 
 # vercel

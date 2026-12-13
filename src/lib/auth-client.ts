@@ -1,111 +1,27 @@
-import type { Permission, UserRole } from "./auth";
-export type { Permission, UserRole };
+import {
+  ALL_PERMISSIONS,
+  ALL_ROLES,
+  DEFAULT_ROLE_PERMISSIONS,
+  hasDefaultPermission,
+  type Permission,
+  type UserRole,
+} from "./permissions";
 
-const CLIENT_ROLE_PERMS: Record<UserRole, Permission[]> = {
-  SUPER_ADMIN: [
-    "dashboard:view",
-    "reception:manage",
-    "patients:view",
-    "patients:write",
-    "appointments:view",
-    "appointments:write",
-    "clinical:view",
-    "clinical:write",
-    "clinical:finalize",
-    "prescriptions:issue",
-    "treatment_plans:write",
-    "imaging:view",
-    "imaging:write",
-    "billing:view",
-    "billing:write",
-    "billing:discount",
-    "billing:refund",
-    "inventory:view",
-    "inventory:write",
-    "lab:manage",
-    "staff:manage",
-    "reports:view",
-    "settings:manage",
-    "audit:view",
-  ],
-  CLINIC_MANAGER: [
-    "dashboard:view",
-    "reception:manage",
-    "patients:view",
-    "patients:write",
-    "appointments:view",
-    "appointments:write",
-    "clinical:view",
-    "imaging:view",
-    "billing:view",
-    "billing:write",
-    "billing:discount",
-    "billing:refund",
-    "inventory:view",
-    "inventory:write",
-    "lab:manage",
-    "staff:manage",
-    "reports:view",
-    "settings:manage",
-    "audit:view",
-  ],
-  DENTIST: [
-    "dashboard:view",
-    "patients:view",
-    "patients:write",
-    "appointments:view",
-    "appointments:write",
-    "clinical:view",
-    "clinical:write",
-    "clinical:finalize",
-    "prescriptions:issue",
-    "treatment_plans:write",
-    "imaging:view",
-    "imaging:write",
-    "lab:manage",
-    "billing:view",
-  ],
-  DENTAL_ASSISTANT: [
-    "dashboard:view",
-    "patients:view",
-    "appointments:view",
-    "clinical:view",
-    "imaging:view",
-    "imaging:write",
-    "inventory:view",
-    "lab:manage",
-  ],
-  RECEPTIONIST: [
-    "dashboard:view",
-    "reception:manage",
-    "patients:view",
-    "patients:write",
-    "appointments:view",
-    "appointments:write",
-    "billing:view",
-    "billing:write",
-  ],
-  ACCOUNTANT: [
-    "dashboard:view",
-    "patients:view",
-    "billing:view",
-    "billing:write",
-    "billing:discount",
-    "billing:refund",
-    "reports:view",
-    "inventory:view",
-  ],
-  INVENTORY_MANAGER: [
-    "dashboard:view",
-    "inventory:view",
-    "inventory:write",
-    "reports:view",
-  ],
+export {
+  ALL_PERMISSIONS,
+  ALL_ROLES,
+  DEFAULT_ROLE_PERMISSIONS,
+  type Permission,
+  type UserRole,
 };
 
-export function hasPermission(role: string, permission: Permission): boolean {
-  const perms = CLIENT_ROLE_PERMS[role as UserRole];
-  if (!perms) return false;
-  return perms.includes(permission);
+export function hasPermission(
+  role: string,
+  permission: Permission,
+  customPermissions?: Permission[]
+): boolean {
+  if (customPermissions && Array.isArray(customPermissions)) {
+    return customPermissions.includes(permission);
+  }
+  return hasDefaultPermission(role, permission);
 }
-

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { recordAuditEvent, requirePermission } from "@/lib/auth";
+import { ZERO_ETB, toDecimal, toEtbNumber } from "@/lib/decimal";
 
 export async function GET() {
   try {
@@ -9,7 +10,12 @@ export async function GET() {
       include: { movements: { orderBy: { recordedAt: "desc" }, take: 5 } },
       orderBy: { name: "asc" },
     });
-    return NextResponse.json({ items });
+    return NextResponse.json({
+      items: items.map((item) => ({
+        ...item,
+        unitCostEtb: toEtbNumber(item.unitCostEtb),
+      })),
+    });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "ERROR";
     if (msg === "UNAUTHORIZED") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -23,6 +29,11 @@ export async function POST(req: Request) {
     const user = await requirePermission("inventory:write");
     const body = await req.json();
 
+    const unitCost = toDecimal(body.unitCostEtb ?? 0);
+    if (unitCost.lt(ZERO_ETB)) {
+      return NextResponse.json({ error: "Unit cost cannot be negative." }, { status: 400 });
+    }
+
     const item = await prisma.inventoryItem.create({
       data: {
         sku: body.sku,
@@ -32,7 +43,7 @@ export async function POST(req: Request) {
         unit: body.unit || "Box",
         quantityOnHand: Number(body.quantityOnHand) || 0,
         reorderLevel: Number(body.reorderLevel) || 5,
-        unitCostEtb: Number(body.unitCostEtb) || 0,
+        unitCostEtb: unitCost,
         expiryDate: body.expiryDate || null,
       },
     });
@@ -45,7 +56,10 @@ export async function POST(req: Request) {
       entityId: item.id,
     });
 
-    return NextResponse.json({ item }, { status: 201 });
+    return NextResponse.json(
+      { item: { ...item, unitCostEtb: toEtbNumber(item.unitCostEtb) } },
+      { status: 201 }
+    );
   } catch (err) {
     const msg = err instanceof Error ? err.message : "ERROR";
     if (msg === "UNAUTHORIZED") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

@@ -5,7 +5,8 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   compress: true,
   images: {
-    unoptimized: process.env.NEXT_IMAGE_UNOPTIMIZED === "true",
+    // Default unoptimized in cPanel/shared hosting unless explicitly set to "false"
+    unoptimized: process.env.NEXT_IMAGE_UNOPTIMIZED !== "false",
     formats: ["image/avif", "image/webp"],
   },
   turbopack: {

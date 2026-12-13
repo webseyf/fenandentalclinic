@@ -1,7 +1,57 @@
-import { PrismaClient } from "@prisma/client";
+import { PrismaClient, UserRole } from "@prisma/client";
 import crypto from "node:crypto";
 
 const prisma = new PrismaClient();
+
+const SEED_ROLE_PERMISSIONS: Record<string, string[]> = {
+  SUPER_ADMIN: [
+    "dashboard:view", "reception:manage", "patients:view", "patients:write",
+    "appointments:view", "appointments:write", "clinical:view", "clinical:write",
+    "clinical:finalize", "prescriptions:issue", "treatment_plans:write",
+    "imaging:view", "imaging:write", "billing:view", "billing:write",
+    "billing:edit", "billing:discount", "billing:refund", "billing:reverse",
+    "expenses:view", "expenses:write", "expenses:approve", "closing:manage",
+    "inventory:view", "inventory:write", "lab:manage", "lab:finance",
+    "feedback:manage", "feedback:publish", "services:manage", "staff:manage",
+    "reports:view", "reports:export", "settings:manage", "backups:manage", "audit:view",
+  ],
+  CLINIC_MANAGER: [
+    "dashboard:view", "reception:manage", "patients:view", "patients:write",
+    "appointments:view", "appointments:write", "clinical:view", "imaging:view",
+    "billing:view", "billing:write", "billing:edit", "billing:discount",
+    "billing:refund", "billing:reverse", "expenses:view", "expenses:write",
+    "expenses:approve", "closing:manage", "inventory:view", "inventory:write",
+    "lab:manage", "lab:finance", "feedback:manage", "feedback:publish",
+    "services:manage", "staff:manage", "reports:view", "reports:export",
+    "settings:manage", "audit:view",
+  ],
+  DENTIST: [
+    "dashboard:view", "patients:view", "patients:write", "appointments:view",
+    "appointments:write", "clinical:view", "clinical:write", "clinical:finalize",
+    "prescriptions:issue", "treatment_plans:write", "imaging:view",
+    "imaging:write", "lab:manage", "billing:view", "reports:view",
+  ],
+  DENTAL_ASSISTANT: [
+    "dashboard:view", "patients:view", "appointments:view", "clinical:view",
+    "imaging:view", "imaging:write", "inventory:view", "lab:manage",
+  ],
+  RECEPTIONIST: [
+    "dashboard:view", "reception:manage", "patients:view", "patients:write",
+    "appointments:view", "appointments:write", "billing:view", "billing:write",
+    "feedback:manage",
+  ],
+  ACCOUNTANT: [
+    "dashboard:view", "patients:view", "billing:view", "billing:write",
+    "billing:edit", "billing:discount", "billing:refund", "billing:reverse",
+    "expenses:view", "expenses:write", "expenses:approve", "closing:manage",
+    "lab:finance", "reports:view", "reports:export", "inventory:view", "audit:view",
+  ],
+  INVENTORY_MANAGER: [
+    "dashboard:view", "inventory:view", "inventory:write", "expenses:view",
+    "expenses:write", "reports:view",
+  ],
+  LAB_STAFF: ["dashboard:view", "lab:manage", "patients:view", "reports:view"],
+};
 
 function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString("hex");
@@ -9,76 +59,158 @@ function hashPassword(password: string): string {
   return `${salt}:${hash}`;
 }
 
+const DEFAULT_WORKING_HOURS = {
+  monday: { open: "08:30", close: "18:00", closed: false },
+  tuesday: { open: "08:30", close: "18:00", closed: false },
+  wednesday: { open: "08:30", close: "18:00", closed: false },
+  thursday: { open: "08:30", close: "18:00", closed: false },
+  friday: { open: "08:30", close: "18:00", closed: false },
+  saturday: { open: "08:30", close: "18:00", closed: false },
+  sunday: { open: "09:00", close: "13:00", closed: true },
+};
+
 async function main() {
   console.log("Seeding Fenan Dental Clinic database...");
 
   // 1. Clinic Settings
   await prisma.clinicSetting.upsert({
     where: { id: "default" },
-    update: {},
+    update: {
+      workingHoursJson: JSON.stringify(DEFAULT_WORKING_HOURS),
+    },
     create: {
       id: "default",
       clinicName: "Fenan Dental Clinic",
+      tagline: "Patient-centered dental care.",
       phone: "+251 912 819 999",
       email: "support@fenandentalclinic.com",
+      websiteUrl: "https://fenandentalclinic.com",
       address: "Goro Adebabay / Goro Square (Mesgid), Addis Ababa, Ethiopia",
-      workingHours: "Mon – Sat: 8:30 AM – 6:00 PM (To be confirmed by clinic)",
+      workingHours: "Mon – Sat: 8:30 AM – 6:00 PM (Please call to confirm holiday hours)",
+      workingHoursJson: JSON.stringify(DEFAULT_WORKING_HOURS),
+      currency: "ETB",
+      timezone: "Africa/Addis_Ababa",
       defaultSlotMinutes: 30,
+      bookingWindowDays: 30,
       paymentMethods: "Cash, Telebirr, CBE Birr, Bank Transfer, POS Card",
+      invoicePrefix: "INV",
+      receiptPrefix: "RCP",
+      receiptFooterText: "Thank you for trusting Fenan Dental Clinic · Goro Adebabay, Addis Ababa.",
     },
   });
 
-  // 2. Staff Users (Individual generated initial passwords; mustChangePassword=true)
+  await prisma.backupConfig.upsert({
+    where: { id: "default" },
+    update: {},
+    create: {
+      id: "default",
+      autoBackupEnabled: false,
+      frequency: "DAILY",
+      retentionCount: 10,
+      autoUploadGdrive: false,
+    },
+  });
+
+  // 1b. Default Role Permission Configs
+  for (const [role, perms] of Object.entries(SEED_ROLE_PERMISSIONS)) {
+    await prisma.rolePermissionConfig.upsert({
+      where: { role: role as UserRole },
+      update: {},
+      create: {
+        role: role as UserRole,
+        permissionsJson: JSON.stringify(perms),
+      },
+    });
+  }
+
+  // 2. Staff Users
   const usersData = [
     {
       email: "dr.natinael@fenandentalclinic.com",
       fullName: "Dr. Natinael Emito",
       phone: "+251 912 819 999",
       role: "SUPER_ADMIN",
+      staffCategory: "Clinical Director & Dentist",
+      title: "DDS, Clinic Founder",
       specialty: "Clinic Founder & Dental Surgeon",
+      qualifications: "Doctor of Dental Surgery (DDS)",
+      isDentist: true,
+      isAvailableOnline: true,
       bio: "Founder of Fenan Dental Clinic in Goro Adebabay, Addis Ababa, committed to patient-centered dental care.",
+      workingHoursJson: JSON.stringify(DEFAULT_WORKING_HOURS),
     },
     {
       email: "manager@fenandentalclinic.com",
       fullName: "Selamawit Tadesse",
       phone: "+251 911 000 101",
       role: "CLINIC_MANAGER",
+      staffCategory: "Administration",
       specialty: "Clinic Operations Manager",
+      isDentist: false,
+      isAvailableOnline: false,
     },
     {
       email: "dentist2@fenandentalclinic.com",
       fullName: "Dr. Dawit Bekele",
       phone: "+251 911 000 102",
       role: "DENTIST",
+      staffCategory: "Dentist",
+      title: "DDS, Orthodontic Specialist",
       specialty: "Orthodontics & Restorative Care",
+      qualifications: "DDS, Certificate in Orthodontics",
+      isDentist: true,
+      isAvailableOnline: true,
+      workingHoursJson: JSON.stringify(DEFAULT_WORKING_HOURS),
     },
     {
       email: "reception@fenandentalclinic.com",
       fullName: "Tigist Alemu",
       phone: "+251 911 000 103",
       role: "RECEPTIONIST",
+      staffCategory: "Front Desk",
       specialty: "Front Desk Coordinator",
+      isDentist: false,
+      isAvailableOnline: false,
     },
     {
       email: "assistant@fenandentalclinic.com",
       fullName: "Meron Girma",
       phone: "+251 911 000 104",
       role: "DENTAL_ASSISTANT",
+      staffCategory: "Clinical Support",
       specialty: "Chairside Dental Assistant",
+      isDentist: false,
+      isAvailableOnline: false,
     },
     {
       email: "accountant@fenandentalclinic.com",
       fullName: "Yohannes Kebede",
       phone: "+251 911 000 105",
       role: "ACCOUNTANT",
+      staffCategory: "Finance",
       specialty: "Finance & Billing Officer",
+      isDentist: false,
+      isAvailableOnline: false,
     },
     {
       email: "inventory@fenandentalclinic.com",
       fullName: "Birtukan Tesfaye",
       phone: "+251 911 000 106",
       role: "INVENTORY_MANAGER",
+      staffCategory: "Supply Chain",
       specialty: "Materials & Sterilization Supply",
+      isDentist: false,
+      isAvailableOnline: false,
+    },
+    {
+      email: "lab@fenandentalclinic.com",
+      fullName: "Dawit Worku",
+      phone: "+251 911 000 107",
+      role: "LAB_STAFF",
+      staffCategory: "Laboratory",
+      specialty: "Dental Lab Coordinator",
+      isDentist: false,
+      isAvailableOnline: false,
     },
   ];
 
@@ -88,9 +220,16 @@ async function main() {
       `${crypto.randomBytes(9).toString("base64url")}A1!`;
     await prisma.user.upsert({
       where: { email: u.email },
-      update: {},
+      update: {
+        isDentist: u.isDentist,
+        staffCategory: u.staffCategory,
+        title: u.title,
+        qualifications: u.qualifications,
+        workingHoursJson: u.workingHoursJson,
+      },
       create: {
         ...u,
+        role: u.role as UserRole,
         passwordHash: hashPassword(initialPw),
         mustChangePassword: true,
       },
@@ -123,16 +262,58 @@ async function main() {
   const chair1 = await prisma.chair.findFirstOrThrow({ where: { name: "Chair 1 — Main Suite" } });
   const chair2 = await prisma.chair.findFirstOrThrow({ where: { name: "Chair 2 — Orthodontics" } });
 
-  // 4. Service Catalogue (Configurable ETB defaults)
+  // 4. Service Categories (Comprehensive Dental Categories)
+  const categoriesData = [
+    { slug: "consultation", nameEn: "Consultation", nameAm: "ምክክር", nameOm: "Marii", sortOrder: 1 },
+    { slug: "dental-examination", nameEn: "Dental Examination", nameAm: "የጥርስ ምርመራ", nameOm: "Qorannoo Ilkaanii", sortOrder: 2 },
+    { slug: "cleaning-and-scaling", nameEn: "Cleaning and Scaling", nameAm: "የጥርስ ማጽዳት", nameOm: "Ilkaan Qulqulleessuu", sortOrder: 3 },
+    { slug: "tooth-extraction", nameEn: "Tooth Extraction", nameAm: "የጥርስ ማውጣት", nameOm: "Ilkaan Buqqisuu", sortOrder: 4 },
+    { slug: "root-canal-treatment", nameEn: "Root Canal Treatment", nameAm: "የጥርስ ሥር ሕክምና", nameOm: "Yaala Hidda Ilkaanii", sortOrder: 5 },
+    { slug: "dental-fillings", nameEn: "Dental Fillings", nameAm: "የጥርስ መሙላት", nameOm: "Ilkaan Guutuu", sortOrder: 6 },
+    { slug: "crowns-and-bridges", nameEn: "Crowns and Bridges", nameAm: "ክራውን እና ድልድይ", nameOm: "Gonfoo fi Riqicha", sortOrder: 7 },
+    { slug: "dentures", nameEn: "Dentures", nameAm: "ሰው ሰራሽ ጥርስ", nameOm: "Ilkaan Buufamaa", sortOrder: 8 },
+    { slug: "orthodontics", nameEn: "Orthodontics", nameAm: "የጥርስ ማስተካከያ (ብሬስ)", nameOm: "Ilkaan Sirreessuu", sortOrder: 9 },
+    { slug: "dental-implants", nameEn: "Dental Implants", nameAm: "የጥርስ ተከላ", nameOm: "Ilkaan Bakka Buusuu", sortOrder: 10 },
+    { slug: "cosmetic-dentistry", nameEn: "Cosmetic Dentistry", nameAm: "የጥርስ ውበት ሕክምና", nameOm: "Bareedina Ilkaanii", sortOrder: 11 },
+    { slug: "pediatric-dentistry", nameEn: "Pediatric Dentistry", nameAm: "የልጆች የጥርስ ሕክምና", nameOm: "Yaala Ilkaan Daa'immanii", sortOrder: 12 },
+    { slug: "emergency-dental", nameEn: "Emergency Dental Procedures", nameAm: "ድንገተኛ የጥርስ ሕክምና", nameOm: "Yaala Ariifachiisaa", sortOrder: 13 },
+  ];
+
+  const catMap = new Map<string, string>();
+  for (const cat of categoriesData) {
+    const saved = await prisma.serviceCategory.upsert({
+      where: { slug: cat.slug },
+      update: { nameEn: cat.nameEn, nameAm: cat.nameAm, nameOm: cat.nameOm, sortOrder: cat.sortOrder },
+      create: cat,
+    });
+    catMap.set(cat.slug, saved.id);
+  }
+
+  // 5. Service Catalogue
   const services = [
+    {
+      slug: "dental-consultation",
+      nameEn: "Comprehensive Dental Consultation",
+      nameAm: "አጠቃላይ የጥርስ ምክክር",
+      nameOm: "Qorannoo fi Marii Ilkaanii",
+      category: "Consultation",
+      categoryId: catMap.get("consultation"),
+      descriptionEn: "Initial oral assessment, medical history review, and personalized treatment discussion.",
+      defaultPriceEtb: 800,
+      defaultDurationMin: 30,
+      dentists: [drNatinael.id, drDawit.id],
+    },
     {
       slug: "dental-implants",
       nameEn: "Dental Implants",
       nameAm: "የጥርስ ተከላ",
       nameOm: "Ilkaan Bakka Buusuu",
-      category: "Implantology",
+      category: "Dental Implants",
+      categoryId: catMap.get("dental-implants"),
+      descriptionEn: "Biocompatible titanium implant placement for fixed, natural-feeling tooth replacement.",
       defaultPriceEtb: 45000,
       defaultDurationMin: 60,
+      dentists: [drNatinael.id],
     },
     {
       slug: "braces-orthodontics",
@@ -140,55 +321,151 @@ async function main() {
       nameAm: "የጥርስ ማስተካከያ",
       nameOm: "Ilkaan Sirreessuu",
       category: "Orthodontics",
+      categoryId: catMap.get("orthodontics"),
+      descriptionEn: "Comprehensive orthodontic alignment for crowded, spaced, or misaligned teeth.",
       defaultPriceEtb: 38000,
       defaultDurationMin: 45,
+      dentists: [drDawit.id, drNatinael.id],
     },
     {
       slug: "tooth-extraction",
       nameEn: "Tooth Extraction",
       nameAm: "የጥርስ ማውጣት",
       nameOm: "Ilkaan Buqqisuu",
-      category: "Oral Surgery",
+      category: "Tooth Extraction",
+      categoryId: catMap.get("tooth-extraction"),
+      descriptionEn: "Gentle, sterile simple and surgical tooth removal including impacted wisdom teeth.",
       defaultPriceEtb: 1800,
       defaultDurationMin: 30,
+      dentists: [drNatinael.id, drDawit.id],
     },
     {
       slug: "teeth-cleaning",
       nameEn: "Teeth Cleaning",
       nameAm: "የጥርስ ማጽዳት",
       nameOm: "Ilkaan Qulqulleessuu",
-      category: "Preventive Care",
+      category: "Cleaning and Scaling",
+      categoryId: catMap.get("cleaning-and-scaling"),
+      descriptionEn: "Ultrasonic scaling and polishing to remove plaque, tartar, and extrinsic stains.",
       defaultPriceEtb: 2200,
       defaultDurationMin: 30,
+      dentists: [drNatinael.id, drDawit.id],
+    },
+    {
+      slug: "composite-filling",
+      nameEn: "Composite Dental Filling",
+      nameAm: "የጥርስ መሙላት (ኮምፖዚት)",
+      nameOm: "Ilkaan Guutuu (Composite)",
+      category: "Dental Fillings",
+      categoryId: catMap.get("dental-fillings"),
+      descriptionEn: "Tooth-colored composite restoration for dental caries and minor fractures.",
+      defaultPriceEtb: 2500,
+      defaultDurationMin: 45,
+      dentists: [drNatinael.id, drDawit.id],
+    },
+    {
+      slug: "root-canal-therapy",
+      nameEn: "Root Canal Treatment (RCT)",
+      nameAm: "የጥርስ ሥር ሕክምና",
+      nameOm: "Yaala Hidda Ilkaanii",
+      category: "Root Canal Treatment",
+      categoryId: catMap.get("root-canal-treatment"),
+      descriptionEn: "Endodontic cleaning, disinfection, and obturation to save infected teeth.",
+      defaultPriceEtb: 6500,
+      defaultDurationMin: 60,
+      dentists: [drNatinael.id],
     },
     {
       slug: "crowns-bridges",
       nameEn: "Crowns & Bridges",
       nameAm: "የጥርስ ክራውንና ድልድይ",
       nameOm: "Gonfoo fi Riqicha Ilkaanii",
-      category: "Prosthodontics",
+      category: "Crowns and Bridges",
+      categoryId: catMap.get("crowns-and-bridges"),
+      descriptionEn: "Custom prosthetic crowns and fixed bridges fabricated with partner dental labs.",
       defaultPriceEtb: 12000,
       defaultDurationMin: 45,
+      dentists: [drNatinael.id, drDawit.id],
     },
     {
       slug: "ceramic-zirconia",
       nameEn: "Ceramic & Zirconia Restorations",
       nameAm: "የሴራሚክ ዚርኮኒያ ጥርስ",
       nameOm: "Ilkaan Seraamikii / Zirkooniyaa",
-      category: "Prosthodontics",
+      category: "Crowns and Bridges",
+      categoryId: catMap.get("crowns-and-bridges"),
+      descriptionEn: "Metal-free high-strength ceramic and zirconia crowns and aesthetic veneers.",
       defaultPriceEtb: 16500,
       defaultDurationMin: 45,
+      dentists: [drNatinael.id],
     },
   ];
+
   for (const s of services) {
-    await prisma.serviceCatalog.upsert({
-      where: { slug: s.slug },
+    const { dentists, ...svcData } = s;
+    const saved = await prisma.serviceCatalog.upsert({
+      where: { slug: svcData.slug },
+      update: {
+        categoryId: svcData.categoryId,
+        category: svcData.category,
+        descriptionEn: svcData.descriptionEn,
+      },
+      create: svcData,
+    });
+    for (const dentistId of dentists) {
+      await prisma.serviceDentist.upsert({
+        where: { serviceId_dentistId: { serviceId: saved.id, dentistId } },
+        update: {},
+        create: { serviceId: saved.id, dentistId },
+      });
+    }
+  }
+
+  // 6. Expense Categories
+  const expenseCategories = [
+    { name: "Dental Materials & Supplies", description: "Restorative resins, anesthetics, impression materials, consumables" },
+    { name: "Dental Laboratory Fees", description: "Partner lab fabrication charges for crowns, bridges, dentures, ortho" },
+    { name: "Staff Payroll & Allowances", description: "Monthly staff salaries, clinical allowances, and bonuses" },
+    { name: "Rent & Facility Utilities", description: "Clinic rent, electricity, water, internet, generator fuel" },
+    { name: "Equipment & Maintenance", description: "Dental chair servicing, autoclave calibration, handpiece repair" },
+    { name: "Sterilization & Infection Control", description: "Disinfectants, pouches, PPE, biohazard disposal" },
+    { name: "Administrative & Marketing", description: "Office supplies, printing, software, patient outreach" },
+  ];
+  for (const ec of expenseCategories) {
+    await prisma.expenseCategory.upsert({
+      where: { name: ec.name },
       update: {},
-      create: s,
+      create: ec,
     });
   }
 
-  // 5. Synthetic Demo Patients
+  // 7. Dental Laboratories
+  const lab1 = await prisma.dentalLaboratory.upsert({
+    where: { name: "Addis Precision Dental Lab" },
+    update: {},
+    create: {
+      name: "Addis Precision Dental Lab",
+      contactPerson: "Ato Girma Teshome",
+      phone: "+251 911 223 344",
+      address: "Bole Medhanialem, Addis Ababa",
+      specialties: "Zirconia Crowns, E-max Veneers, Implant Abutments",
+      defaultTurnaroundDays: 5,
+    },
+  });
+  await prisma.dentalLaboratory.upsert({
+    where: { name: "Bole Ceramic & Ortho Lab" },
+    update: {},
+    create: {
+      name: "Bole Ceramic & Ortho Lab",
+      contactPerson: "W/ro Kidist Mekuria",
+      phone: "+251 911 334 455",
+      address: "CMC Road, Addis Ababa",
+      specialties: "PFM Bridges, Partial Dentures, Orthodontic Retainers",
+      defaultTurnaroundDays: 4,
+    },
+  });
+
+  // 8. Synthetic Demo Patients
   const patients = [
     {
       patientCode: "FEN-1001",
@@ -258,7 +535,7 @@ async function main() {
   const p2 = await prisma.patient.findUniqueOrThrow({ where: { patientCode: "FEN-1002" } });
   const p3 = await prisma.patient.findUniqueOrThrow({ where: { patientCode: "FEN-1003" } });
 
-  // 6. Appointments for today
+  // 9. Appointments for today
   const existingAppts = await prisma.appointment.count();
   if (existingAppts === 0) {
     const today = new Date();
@@ -272,6 +549,7 @@ async function main() {
     await prisma.appointment.createMany({
       data: [
         {
+          bookingRef: "BK-DEMO01",
           patientId: p1.id,
           dentistId: drNatinael.id,
           chairId: chair1.id,
@@ -284,6 +562,7 @@ async function main() {
           source: "RECEPTION",
         },
         {
+          bookingRef: "BK-DEMO02",
           patientId: p2.id,
           dentistId: drDawit.id,
           chairId: chair2.id,
@@ -296,6 +575,7 @@ async function main() {
           source: "RECEPTION",
         },
         {
+          bookingRef: "BK-DEMO03",
           patientId: p3.id,
           dentistId: drNatinael.id,
           chairId: chair1.id,
@@ -308,6 +588,7 @@ async function main() {
           source: "WHATSAPP",
         },
         {
+          bookingRef: "BK-DEMO04",
           guestName: "Dawit Solomon (Web Request)",
           guestPhone: "+251 911 555 888",
           dentistId: drNatinael.id,
@@ -324,7 +605,7 @@ async function main() {
     });
   }
 
-  // 7. Odontogram Tooth Records (FDI)
+  // 10. Odontogram Tooth Records (FDI)
   const existingTeeth = await prisma.toothRecord.count();
   if (existingTeeth === 0) {
     await prisma.toothRecord.createMany({
@@ -367,7 +648,7 @@ async function main() {
     });
   }
 
-  // 8. Treatment Plan & Invoice (ETB)
+  // 11. Treatment Plan & Invoice (ETB)
   const existingPlans = await prisma.treatmentPlan.count();
   if (existingPlans === 0) {
     const plan = await prisma.treatmentPlan.create({
@@ -393,12 +674,15 @@ async function main() {
         invoiceNumber: "INV-2026-0001",
         patientId: p3.id,
         treatmentPlanId: plan.id,
+        dentistId: drNatinael.id,
+        createdById: receptionist.id,
         subtotalEtb: 45000,
         discountEtb: 0,
         totalEtb: 45000,
         paidEtb: 20000,
         balanceEtb: 25000,
         status: "PARTIAL",
+        finalizedAt: new Date(),
         items: {
           create: [
             {
@@ -433,7 +717,7 @@ async function main() {
     });
   }
 
-  // 9. Inventory Items
+  // 12. Inventory Items
   const inventoryItems = [
     {
       sku: "FEN-INV-001",
@@ -488,20 +772,38 @@ async function main() {
     });
   }
 
-  // 10. Dental Lab Case
+  // 13. Dental Lab Case
   const existingLab = await prisma.labCase.count();
   if (existingLab === 0) {
-    await prisma.labCase.create({
+    const lc = await prisma.labCase.create({
       data: {
+        caseNumber: "LAB-2026-0001",
         patientId: p3.id,
         dentistId: drNatinael.id,
+        laboratoryId: lab1.id,
+        laboratoryName: lab1.name,
+        caseType: "IMPLANT_RESTORATION",
         procedure: "Zirconia Crown (#36) Shade A2",
-        laboratoryName: "Addis Precision Dental Lab",
+        teeth: "36",
+        shade: "A2",
+        priority: "NORMAL",
         submissionDate: new Date().toISOString().slice(0, 10),
         expectedDelivery: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10),
-        status: "IN_LAB",
-        costEtb: 4800,
+        status: "IN_PROGRESS",
+        estimatedCostEtb: 4800,
+        actualCostEtb: 4800,
+        paidEtb: 0,
+        paymentStatus: "UNPAID",
+        clinicalInstructions: "Custom zirconia crown on #36 implant abutment, verify occlusion.",
         notes: "Check marginal fit and occlusion",
+      },
+    });
+    await prisma.labCaseStatusHistory.create({
+      data: {
+        labCaseId: lc.id,
+        toStatus: "IN_PROGRESS",
+        changedById: drNatinael.id,
+        notes: "Initial lab fabrication in progress",
       },
     });
   }
@@ -517,4 +819,3 @@ main()
   .finally(async () => {
     await prisma.$disconnect();
   });
-

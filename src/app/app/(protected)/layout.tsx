@@ -19,7 +19,7 @@ export default function ProtectedAppLayout({
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#F4F6F5] flex items-center justify-center text-xs text-[#55615B]">
+        <div className="min-h-screen bg-[#F7F9FC] flex items-center justify-center text-xs text-[#475569]">
           Loading Fenan Clinical Workspace...
         </div>
       }

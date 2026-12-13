@@ -20,7 +20,7 @@ export function BeforeAfterSlider({
   const [pos, setPos] = useState(50);
 
   return (
-    <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-[#DCD2C0] bg-[#EDE5D6] select-none">
+    <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-[#E2E8F0] bg-[#EEF2F6] select-none">
       {/* After image (full background) */}
       <Image
         src={afterSrc}
@@ -45,19 +45,19 @@ export function BeforeAfterSlider({
       </div>
 
       {/* Labels */}
-      <span className="pointer-events-none absolute top-3 left-3 rounded-full bg-[#191F1C]/80 px-3 py-1 text-[11px] font-semibold tracking-wide text-white backdrop-blur-sm">
+      <span className="pointer-events-none absolute top-3 left-3 rounded-full bg-[#0F172A]/80 px-3 py-1 text-[11px] font-semibold tracking-wide text-white backdrop-blur-sm">
         {beforeLabel}
       </span>
-      <span className="pointer-events-none absolute top-3 right-3 rounded-full bg-[#0E291D]/90 px-3 py-1 text-[11px] font-semibold tracking-wide text-[#F8F4EC] backdrop-blur-sm">
+      <span className="pointer-events-none absolute top-3 right-3 rounded-full bg-[#0A2540]/90 px-3 py-1 text-[11px] font-semibold tracking-wide text-white backdrop-blur-sm">
         {afterLabel}
       </span>
 
       {/* Divider Line & Handle */}
       <div
-        className="pointer-events-none absolute inset-y-0 w-0.5 bg-[#C59B43] shadow"
+        className="pointer-events-none absolute inset-y-0 w-0.5 bg-[#0B63CE] shadow"
         style={{ left: `${pos}%` }}
       >
-        <div className="absolute top-1/2 -left-4 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#C59B43] bg-[#0E291D] text-[#F8F4EC] shadow-md">
+        <div className="absolute top-1/2 -left-4 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#0B63CE] bg-[#0A2540] text-white shadow-md">
           <MoveHorizontal className="h-4 w-4" />
         </div>
       </div>

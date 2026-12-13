@@ -41,7 +41,9 @@ export default function ImagingPage() {
   }
 
   useEffect(() => {
-    loadDocs();
+    queueMicrotask(() => {
+      void loadDocs();
+    });
   }, []);
 
   async function handleAttach(e: React.FormEvent) {

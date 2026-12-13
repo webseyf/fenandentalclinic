@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { CheckCircle2, Plus } from "lucide-react";
+import { Badge, Button, inputClass, labelClass } from "@/components/ui/ClinicUI";
 
 export interface ToothRecordItem {
   id: string;
@@ -72,7 +73,7 @@ export function OdontogramChart({
     if (recs.some((r) => r.category === "EXISTING")) {
       return "border-slate-500 bg-slate-100 text-slate-800";
     }
-    return "border-[#DDD5C7] bg-white text-[#1E2421]";
+    return "border-[#CBD5E1] bg-white text-[#0A2540]";
   }
 
   function toggleSurface(s: string) {
@@ -122,20 +123,18 @@ export function OdontogramChart({
 
   const renderArchRow = (right: number[], left: number[], label: string) => (
     <div className="space-y-1.5">
-      <p className="text-[11px] font-semibold uppercase tracking-wider text-[#55615B]">
-        {label}
-      </p>
+      <p className="text-[11px] font-bold uppercase tracking-wider text-[#475569]">{label}</p>
       <div className="overflow-x-auto pb-1">
         <div className="inline-flex min-w-max items-center gap-1.5">
-          <div className="flex gap-1 pr-2 border-r-2 border-[#B88E3D]">
+          <div className="flex gap-1 pr-2 border-r-2 border-[#0B63CE]">
             {right.map((fdi) => (
               <button
                 key={fdi}
                 type="button"
                 onClick={() => setSelectedTooth(fdi)}
-                className={`flex h-12 w-10 flex-col items-center justify-center rounded-lg border text-xs font-semibold transition-all ${getToothStatusColor(
+                className={`flex h-12 w-10 flex-col items-center justify-center rounded-lg border text-xs font-semibold transition-all cursor-pointer ${getToothStatusColor(
                   fdi
-                )} ${selectedTooth === fdi ? "ring-2 ring-[#123524] scale-105" : ""}`}
+                )} ${selectedTooth === fdi ? "ring-2 ring-[#0B63CE] scale-105" : ""}`}
               >
                 <span className="text-[10px] opacity-70">FDI</span>
                 <span>{fdi}</span>
@@ -148,9 +147,9 @@ export function OdontogramChart({
                 key={fdi}
                 type="button"
                 onClick={() => setSelectedTooth(fdi)}
-                className={`flex h-12 w-10 flex-col items-center justify-center rounded-lg border text-xs font-semibold transition-all ${getToothStatusColor(
+                className={`flex h-12 w-10 flex-col items-center justify-center rounded-lg border text-xs font-semibold transition-all cursor-pointer ${getToothStatusColor(
                   fdi
-                )} ${selectedTooth === fdi ? "ring-2 ring-[#123524] scale-105" : ""}`}
+                )} ${selectedTooth === fdi ? "ring-2 ring-[#0B63CE] scale-105" : ""}`}
               >
                 <span className="text-[10px] opacity-70">FDI</span>
                 <span>{fdi}</span>
@@ -164,19 +163,16 @@ export function OdontogramChart({
 
   return (
     <div className="space-y-6">
-      {/* Header & Dentition Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-2 rounded-full border border-[#DDD5C7] bg-[#FAF7F2] p-1">
+        <div className="flex items-center gap-1.5 rounded-xl border border-[#CBD5E1] bg-white p-1">
           <button
             type="button"
             onClick={() => {
               setDentition("PERMANENT");
               setSelectedTooth(16);
             }}
-            className={`rounded-full px-3.5 py-1 text-xs font-medium ${
-              dentition === "PERMANENT"
-                ? "bg-[#123524] text-white"
-                : "text-[#55615B]"
+            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold cursor-pointer transition-colors ${
+              dentition === "PERMANENT" ? "bg-[#0B63CE] text-white" : "text-[#475569]"
             }`}
           >
             Permanent (11–48)
@@ -187,15 +183,14 @@ export function OdontogramChart({
               setDentition("PRIMARY");
               setSelectedTooth(55);
             }}
-            className={`rounded-full px-3.5 py-1 text-xs font-medium ${
-              dentition === "PRIMARY" ? "bg-[#123524] text-white" : "text-[#55615B]"
+            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold cursor-pointer transition-colors ${
+              dentition === "PRIMARY" ? "bg-[#0B63CE] text-white" : "text-[#475569]"
             }`}
           >
             Primary (51–85)
           </button>
         </div>
 
-        {/* Legend */}
         <div className="flex flex-wrap items-center gap-4 text-[11px]">
           <span className="inline-flex items-center gap-1.5">
             <span className="h-3 w-3 rounded border border-slate-500 bg-slate-100" />
@@ -212,8 +207,7 @@ export function OdontogramChart({
         </div>
       </div>
 
-      {/* Arches */}
-      <div className="rounded-2xl border border-[#E2E6E4] bg-[#FAF7F2] p-4 space-y-4">
+      <div className="rounded-2xl border border-[#E2E8F0] bg-[#F7F9FC] p-4 space-y-4">
         {dentition === "PERMANENT" ? (
           <>
             {renderArchRow(
@@ -243,14 +237,13 @@ export function OdontogramChart({
         )}
       </div>
 
-      {/* Selected Tooth Detail Panel */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="lg:col-span-6 rounded-2xl border border-[#E2E6E4] bg-white p-5">
-          <h3 className="font-serif text-xl font-semibold text-[#123524]">
+        <div className="lg:col-span-6 rounded-2xl border border-[#E2E8F0] bg-white p-5">
+          <h3 className="text-base font-bold text-[#0A2540]">
             Tooth #{selectedTooth} History
           </h3>
           {toothRecords.length === 0 ? (
-            <p className="mt-3 text-xs text-[#55615B]">
+            <p className="mt-3 text-xs text-[#475569]">
               No findings or procedures recorded for Tooth #{selectedTooth} yet.
             </p>
           ) : (
@@ -258,34 +251,41 @@ export function OdontogramChart({
               {toothRecords.map((rec) => (
                 <div
                   key={rec.id}
-                  className="flex items-start justify-between gap-3 rounded-xl border border-[#EFE9DD] bg-[#FAF7F2] p-3 text-xs"
+                  className="flex items-start justify-between gap-3 rounded-xl border border-[#E2E8F0] bg-[#F7F9FC] p-3 text-xs"
                 >
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="font-semibold text-[#123524]">{rec.condition}</span>
-                      <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold border border-[#DDD5C7]">
+                      <span className="font-semibold text-[#0A2540]">{rec.condition}</span>
+                      <Badge
+                        tone={
+                          rec.category === "COMPLETED"
+                            ? "green"
+                            : rec.category === "PROPOSED"
+                            ? "amber"
+                            : "neutral"
+                        }
+                      >
                         {rec.category}
-                      </span>
+                      </Badge>
                       {rec.surfaces && (
-                        <span className="font-mono text-[10px] text-[#55615B]">
+                        <span className="font-mono text-[10px] text-[#475569]">
                           [{rec.surfaces}]
                         </span>
                       )}
                     </div>
                     {rec.procedureName && (
-                      <p className="mt-1 text-[#1E2421]">Procedure: {rec.procedureName}</p>
+                      <p className="mt-1 text-[#0F172A]">Procedure: {rec.procedureName}</p>
                     )}
-                    {rec.notes && <p className="mt-0.5 text-[#55615B]">{rec.notes}</p>}
+                    {rec.notes && <p className="mt-0.5 text-[#475569]">{rec.notes}</p>}
                   </div>
                   {canEdit && rec.category === "PROPOSED" && (
-                    <button
+                    <Button
                       type="button"
+                      size="sm"
                       onClick={() => markCompleted(rec.id)}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-emerald-800"
                     >
-                      <CheckCircle2 className="h-3 w-3" />
-                      Complete
-                    </button>
+                      <CheckCircle2 className="h-3 w-3" /> Complete
+                    </Button>
                   )}
                 </div>
               ))}
@@ -296,21 +296,21 @@ export function OdontogramChart({
         {canEdit && (
           <form
             onSubmit={handleSaveTooth}
-            className="lg:col-span-6 rounded-2xl border border-[#E2E6E4] bg-white p-5 space-y-4"
+            className="lg:col-span-6 rounded-2xl border border-[#E2E8F0] bg-white p-5 space-y-4 text-xs"
           >
-            <h3 className="font-serif text-xl font-semibold text-[#123524]">
+            <h3 className="text-base font-bold text-[#0A2540]">
               Record Finding / Procedure — Tooth #{selectedTooth}
             </h3>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="block text-xs font-semibold text-[#123524]">Category</label>
+                <label className={labelClass}>Category</label>
                 <select
                   value={category}
                   onChange={(e) =>
                     setCategory(e.target.value as "EXISTING" | "PROPOSED" | "COMPLETED")
                   }
-                  className="mt-1 w-full rounded-xl border border-[#DDD5C7] bg-[#FAF7F2] px-3 py-2 text-xs"
+                  className={inputClass}
                 >
                   <option value="EXISTING">Existing Condition</option>
                   <option value="PROPOSED">Proposed Treatment</option>
@@ -319,11 +319,11 @@ export function OdontogramChart({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#123524]">Condition</label>
+                <label className={labelClass}>Condition</label>
                 <select
                   value={condition}
                   onChange={(e) => setCondition(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-[#DDD5C7] bg-[#FAF7F2] px-3 py-2 text-xs"
+                  className={inputClass}
                 >
                   {CONDITIONS.map((c) => (
                     <option key={c} value={c}>
@@ -335,19 +335,17 @@ export function OdontogramChart({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#123524]">
-                Surfaces (Optional)
-              </label>
+              <label className={labelClass}>Surfaces (Optional)</label>
               <div className="mt-1.5 flex gap-2">
                 {SURFACES.map((s) => (
                   <button
                     key={s}
                     type="button"
                     onClick={() => toggleSurface(s)}
-                    className={`h-8 w-8 rounded-lg border text-xs font-semibold ${
+                    className={`h-8 w-8 rounded-lg border text-xs font-semibold cursor-pointer ${
                       selectedSurfaces.includes(s)
-                        ? "border-[#123524] bg-[#123524] text-white"
-                        : "border-[#DDD5C7] bg-[#FAF7F2] text-[#55615B]"
+                        ? "border-[#0B63CE] bg-[#0B63CE] text-white"
+                        : "border-[#CBD5E1] bg-[#F7F9FC] text-[#475569]"
                     }`}
                   >
                     {s}
@@ -357,40 +355,32 @@ export function OdontogramChart({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#123524]">
-                Procedure (Optional)
-              </label>
+              <label className={labelClass}>Procedure (Optional)</label>
               <input
                 type="text"
                 value={procedureName}
                 onChange={(e) => setProcedureName(e.target.value)}
                 placeholder="e.g., Zirconia Crown, Composite Restoration"
-                className="mt-1 w-full rounded-xl border border-[#DDD5C7] bg-[#FAF7F2] px-3 py-2 text-xs"
+                className={inputClass}
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#123524]">Notes</label>
+              <label className={labelClass}>Notes</label>
               <input
                 type="text"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-[#DDD5C7] bg-[#FAF7F2] px-3 py-2 text-xs"
+                className={inputClass}
               />
             </div>
 
-            <button
-              type="submit"
-              disabled={saving}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#123524] px-5 py-2 text-xs font-medium text-[#FAF7F2] hover:bg-[#0B2217]"
-            >
-              <Plus className="h-3.5 w-3.5 text-[#B88E3D]" />
-              {saving ? "Saving..." : "Save to Odontogram"}
-            </button>
+            <Button type="submit" loading={saving}>
+              <Plus className="h-3.5 w-3.5" /> Save to Odontogram
+            </Button>
           </form>
         )}
       </div>
     </div>
   );
 }
-

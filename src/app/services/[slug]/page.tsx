@@ -61,46 +61,46 @@ function ServiceDetailInner() {
 
   return (
     <PublicShell>
-      <section className="border-b border-[#DDD5C7] bg-[#FAF7F2] py-14 lg:py-20">
+      <section className="border-b border-[#E2E8F0] bg-[#F7F9FC] py-14 lg:py-20">
         <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
           <Link
             href="/services"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#55615B] hover:text-[#123524]"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#475569] hover:text-[#0B63CE] transition-colors"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             {labels.back}
           </Link>
 
-          <h1 className="mt-4 font-serif text-4xl font-semibold text-[#123524] sm:text-5xl">
+          <h1 className="mt-4 font-serif text-4xl font-semibold text-[#0A2540] sm:text-5xl">
             {pick(service.title)}
           </h1>
-          <p className="mt-4 text-lg leading-relaxed text-[#55615B]">
+          <p className="mt-4 text-lg leading-relaxed text-[#475569]">
             {pick(service.shortDesc)}
           </p>
 
-          <div className="mt-8 rounded-2xl border border-[#DDD5C7] bg-[#EFE9DD]/60 p-5 text-xs text-[#55615B] flex items-start gap-3">
-            <Info className="h-4 w-4 shrink-0 text-[#B88E3D] mt-0.5" />
+          <div className="mt-8 rounded-2xl border border-[#E2E8F0] bg-[#EEF5FF] p-5 text-xs text-[#334155] flex items-start gap-3">
+            <Info className="h-4 w-4 shrink-0 text-[#0B63CE] mt-0.5" />
             <span>{labels.disclaimer}</span>
           </div>
 
           <div className="mt-12 space-y-12">
             <div>
-              <h2 className="font-serif text-2xl font-semibold text-[#123524]">
+              <h2 className="font-serif text-2xl font-semibold text-[#0A2540]">
                 {labels.whatItIs}
               </h2>
-              <p className="mt-3 text-base leading-relaxed text-[#55615B]">
+              <p className="mt-3 text-base leading-relaxed text-[#475569]">
                 {pick(service.whatItIs)}
               </p>
             </div>
 
             <div>
-              <h2 className="font-serif text-2xl font-semibold text-[#123524]">
+              <h2 className="font-serif text-2xl font-semibold text-[#0A2540]">
                 {labels.whoNeedsIt}
               </h2>
               <ul className="mt-4 space-y-3">
                 {service.whoNeedsIt.map((item, i) => (
-                  <li key={i} className="flex items-start gap-3 text-sm text-[#55615B]">
-                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#B88E3D]" />
+                  <li key={i} className="flex items-start gap-3 text-sm text-[#475569]">
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#0B63CE]" />
                     <span>{pick(item)}</span>
                   </li>
                 ))}
@@ -108,25 +108,25 @@ function ServiceDetailInner() {
             </div>
 
             <div>
-              <h2 className="font-serif text-2xl font-semibold text-[#123524]">
+              <h2 className="font-serif text-2xl font-semibold text-[#0A2540]">
                 {labels.assessment}
               </h2>
-              <p className="mt-3 text-base leading-relaxed text-[#55615B]">
+              <p className="mt-3 text-base leading-relaxed text-[#475569]">
                 {pick(service.assessmentProcess)}
               </p>
             </div>
 
             <div>
-              <h2 className="font-serif text-2xl font-semibold text-[#123524]">
+              <h2 className="font-serif text-2xl font-semibold text-[#0A2540]">
                 {labels.process}
               </h2>
               <ol className="mt-4 space-y-3">
                 {service.treatmentSteps.map((step, i) => (
                   <li
                     key={i}
-                    className="flex items-start gap-3 rounded-xl border border-[#DDD5C7] bg-white/70 p-4 text-sm text-[#1E2421]"
+                    className="flex items-start gap-3 rounded-xl border border-[#E2E8F0] bg-white p-4 text-sm text-[#0F172A] shadow-sm"
                   >
-                    <span className="font-serif text-base font-semibold text-[#B88E3D]">
+                    <span className="font-serif text-base font-semibold text-[#0B63CE]">
                       0{i + 1}
                     </span>
                     <span>{pick(step)}</span>
@@ -136,22 +136,22 @@ function ServiceDetailInner() {
             </div>
 
             <div>
-              <h2 className="font-serif text-2xl font-semibold text-[#123524]">
+              <h2 className="font-serif text-2xl font-semibold text-[#0A2540]">
                 {labels.benefits}
               </h2>
-              <p className="mt-3 text-base leading-relaxed text-[#55615B]">
+              <p className="mt-3 text-base leading-relaxed text-[#475569]">
                 {pick(service.benefitsAndLimitations)}
               </p>
             </div>
 
             <div>
-              <h2 className="font-serif text-2xl font-semibold text-[#123524]">
+              <h2 className="font-serif text-2xl font-semibold text-[#0A2540]">
                 {labels.aftercare}
               </h2>
               <ul className="mt-4 space-y-2.5">
                 {service.aftercare.map((item, i) => (
-                  <li key={i} className="flex items-start gap-3 text-sm text-[#55615B]">
-                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#123524]" />
+                  <li key={i} className="flex items-start gap-3 text-sm text-[#475569]">
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#0B63CE]" />
                     <span>{pick(item)}</span>
                   </li>
                 ))}
@@ -160,19 +160,19 @@ function ServiceDetailInner() {
 
             {service.faqs.length > 0 && (
               <div>
-                <h2 className="font-serif text-2xl font-semibold text-[#123524]">
+                <h2 className="font-serif text-2xl font-semibold text-[#0A2540]">
                   {labels.faqs}
                 </h2>
                 <div className="mt-4 space-y-4">
                   {service.faqs.map((faq, i) => (
                     <div
                       key={i}
-                      className="rounded-xl border border-[#DDD5C7] bg-white/70 p-5"
+                      className="rounded-xl border border-[#E2E8F0] bg-white p-5 shadow-sm"
                     >
-                      <h3 className="font-serif text-lg font-semibold text-[#123524]">
+                      <h3 className="font-serif text-lg font-semibold text-[#0A2540]">
                         {pick(faq.q)}
                       </h3>
-                      <p className="mt-2 text-sm leading-relaxed text-[#55615B]">
+                      <p className="mt-2 text-sm leading-relaxed text-[#475569]">
                         {pick(faq.a)}
                       </p>
                     </div>
@@ -182,18 +182,18 @@ function ServiceDetailInner() {
             )}
           </div>
 
-          <div className="mt-14 rounded-3xl bg-[#123524] p-8 text-[#FAF7F2] sm:flex sm:items-center sm:justify-between">
+          <div className="mt-14 rounded-3xl bg-[#0A2540] p-8 text-white sm:flex sm:items-center sm:justify-between">
             <div>
               <h2 className="font-serif text-2xl font-semibold">
                 {pick(service.title)}
               </h2>
-              <p className="mt-1 text-sm text-[#C6D3CC]">
+              <p className="mt-1 text-sm text-[#93C5FD]">
                 {t.hero.locationBadge}
               </p>
             </div>
             <Link
               href={`/book?service=${service.slug}`}
-              className="mt-5 inline-flex items-center gap-2 rounded-full bg-[#B88E3D] px-6 py-3 text-sm font-semibold text-[#0B2217] hover:bg-[#cfa34c] sm:mt-0"
+              className="mt-5 inline-flex items-center gap-2 rounded-full bg-[#0B63CE] px-6 py-3 text-sm font-semibold text-white hover:bg-[#0952AD] transition-colors sm:mt-0"
             >
               {labels.cta}
               <ArrowRight className="h-4 w-4" />

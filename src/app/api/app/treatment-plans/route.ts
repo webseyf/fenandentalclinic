@@ -1,6 +1,8 @@
+import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { recordAuditEvent, requirePermission } from "@/lib/auth";
+import { ZERO_ETB, toDecimal, toEtbNumber } from "@/lib/decimal";
 
 export async function GET() {
   try {
@@ -19,11 +21,23 @@ export async function GET() {
         orderBy: { fullName: "asc" },
       }),
       prisma.user.findMany({
-        where: { role: { in: ["DENTIST", "SUPER_ADMIN"] }, isActive: true },
+        where: { isActive: true, OR: [{ isDentist: true }, { role: "DENTIST" }] },
         select: { id: true, fullName: true },
+        orderBy: { fullName: "asc" },
       }),
     ]);
-    return NextResponse.json({ plans, patients, dentists });
+    return NextResponse.json({
+      plans: plans.map((p) => ({
+        ...p,
+        estimatedCostEtb: toEtbNumber(p.estimatedCostEtb),
+        invoices: p.invoices.map((inv) => ({
+          ...inv,
+          balanceEtb: toEtbNumber(inv.balanceEtb),
+        })),
+      })),
+      patients,
+      dentists,
+    });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "ERROR";
     if (msg === "UNAUTHORIZED") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -37,6 +51,11 @@ export async function POST(req: Request) {
     const user = await requirePermission("treatment_plans:write");
     const body = await req.json();
 
+    const estimatedCost = toDecimal(body.estimatedCostEtb ?? 0);
+    if (estimatedCost.lt(ZERO_ETB)) {
+      return NextResponse.json({ error: "Estimated cost cannot be negative." }, { status: 400 });
+    }
+
     const plan = await prisma.treatmentPlan.create({
       data: {
         patientId: body.patientId,
@@ -46,7 +65,7 @@ export async function POST(req: Request) {
         affectedTeeth: body.affectedTeeth || null,
         procedureName: body.procedureName,
         priority: body.priority || "ROUTINE",
-        estimatedCostEtb: Number(body.estimatedCostEtb) || 0,
+        estimatedCostEtb: estimatedCost,
         sessionsPlanned: Number(body.sessionsPlanned) || 1,
         status: body.status || "PROPOSED",
         notes: body.notes || null,
@@ -61,11 +80,15 @@ export async function POST(req: Request) {
       entityId: plan.id,
     });
 
-    return NextResponse.json({ plan }, { status: 201 });
+    return NextResponse.json(
+      { plan: { ...plan, estimatedCostEtb: toEtbNumber(plan.estimatedCostEtb) } },
+      { status: 201 }
+    );
   } catch (err) {
     const msg = err instanceof Error ? err.message : "ERROR";
     if (msg === "UNAUTHORIZED") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     if (msg === "FORBIDDEN") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    if (msg === "INVALID_DECIMAL") return NextResponse.json({ error: "Invalid numeric amount." }, { status: 400 });
     return NextResponse.json({ error: "Failed to create treatment plan" }, { status: 500 });
   }
 }
@@ -77,32 +100,38 @@ export async function PATCH(req: Request) {
 
     if (body.generateInvoice) {
       const plan = await prisma.treatmentPlan.findUniqueOrThrow({ where: { id: body.id } });
-      const count = await prisma.invoice.count();
-      const invoiceNumber = `INV-2026-${String(count + 1).padStart(4, "0")}`;
-      const inv = await prisma.invoice.create({
-        data: {
-          invoiceNumber,
-          patientId: plan.patientId,
-          treatmentPlanId: plan.id,
-          subtotalEtb: plan.estimatedCostEtb,
-          discountEtb: 0,
-          totalEtb: plan.estimatedCostEtb,
-          paidEtb: 0,
-          balanceEtb: plan.estimatedCostEtb,
-          status: "UNPAID",
-          items: {
-            create: [
-              {
-                description: plan.procedureName,
-                toothRef: plan.affectedTeeth || null,
-                quantity: 1,
-                unitPrice: plan.estimatedCostEtb,
-                lineTotal: plan.estimatedCostEtb,
-              },
-            ],
+      const invoiceNumber = `INV-${new Date().getFullYear()}-${crypto
+        .randomBytes(3)
+        .toString("hex")
+        .toUpperCase()}`;
+      const inv = await prisma.$transaction((tx) =>
+        tx.invoice.create({
+          data: {
+            invoiceNumber,
+            patientId: plan.patientId,
+            treatmentPlanId: plan.id,
+            dentistId: plan.dentistId,
+            createdById: user.id,
+            subtotalEtb: plan.estimatedCostEtb,
+            discountEtb: ZERO_ETB,
+            totalEtb: plan.estimatedCostEtb,
+            paidEtb: ZERO_ETB,
+            balanceEtb: plan.estimatedCostEtb,
+            status: plan.estimatedCostEtb.eq(ZERO_ETB) ? "PAID" : "UNPAID",
+            items: {
+              create: [
+                {
+                  description: plan.procedureName,
+                  toothRef: plan.affectedTeeth || null,
+                  quantity: 1,
+                  unitPrice: plan.estimatedCostEtb,
+                  lineTotal: plan.estimatedCostEtb,
+                },
+              ],
+            },
           },
-        },
-      });
+        })
+      );
       await recordAuditEvent({
         actorId: user.id,
         actorRole: user.role,
@@ -111,7 +140,16 @@ export async function PATCH(req: Request) {
         entityId: inv.id,
         details: { treatmentPlanId: plan.id },
       });
-      return NextResponse.json({ invoice: inv });
+      return NextResponse.json({
+        invoice: {
+          ...inv,
+          subtotalEtb: toEtbNumber(inv.subtotalEtb),
+          discountEtb: toEtbNumber(inv.discountEtb),
+          totalEtb: toEtbNumber(inv.totalEtb),
+          paidEtb: toEtbNumber(inv.paidEtb),
+          balanceEtb: toEtbNumber(inv.balanceEtb),
+        },
+      });
     }
 
     const plan = await prisma.treatmentPlan.update({

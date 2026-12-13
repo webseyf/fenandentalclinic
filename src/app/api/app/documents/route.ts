@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
+import { DocumentCategory } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { assertSameOrigin, recordAuditEvent, requirePermission } from "@/lib/auth";
 
@@ -100,11 +101,22 @@ export async function POST(req: Request) {
       );
     }
 
+    const allowedCategories: DocumentCategory[] = [
+      "XRAY",
+      "INTRAORAL_PHOTO",
+      "CONSENT",
+      "LAB_RESULT",
+      "EXTERNAL_DOC",
+    ];
+    if (!allowedCategories.includes(category as DocumentCategory)) {
+      return NextResponse.json({ error: "Invalid document category." }, { status: 400 });
+    }
+
     const doc = await prisma.patientDocument.create({
       data: {
         patientId,
         title: title.trim(),
-        category,
+        category: category as DocumentCategory,
         fileUrl: storedFileKey,
         mimeType,
         notes: notes?.trim() || null,

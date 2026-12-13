@@ -5,8 +5,10 @@ import {
   assertSameOrigin,
   checkLoginRateLimit,
   clearLoginFailures,
+  getClientIp,
   recordAuditEvent,
   recordLoginFailure,
+  recordLoginHistory,
   signSessionToken,
   verifyPassword,
   type UserRole,
@@ -31,17 +33,39 @@ export async function POST(req: Request) {
     }
 
     const normalizedEmail = email.trim().toLowerCase();
-    const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+    const ip = getClientIp(req);
+    const userAgent = req.headers.get("user-agent") || null;
+
+    const securitySettings = await prisma.clinicSetting
+      .findUnique({
+        where: { id: "default" },
+        select: { maxLoginAttempts: true, sessionTimeoutHours: true },
+      })
+      .catch(() => null);
+
+    const maxAttempts = securitySettings?.maxLoginAttempts ?? 5;
+    const sessionHours = securitySettings?.sessionTimeoutHours ?? 12;
+
     const rateKey = `${ip}:${normalizedEmail}`;
-    const rate = checkLoginRateLimit(rateKey);
+    const rate = checkLoginRateLimit(rateKey, maxAttempts);
 
     if (!rate.allowed) {
-      await recordAuditEvent({
-        actorRole: "ANONYMOUS",
-        action: "LOGIN_RATE_LIMITED",
-        entityType: "User",
-        details: { email: normalizedEmail, retryAfterSec: rate.retryAfterSec },
-      });
+      await Promise.all([
+        recordLoginHistory({
+          email: normalizedEmail,
+          success: false,
+          ipAddress: ip,
+          userAgent,
+          reason: "RATE_LIMITED",
+        }),
+        recordAuditEvent({
+          actorRole: "ANONYMOUS",
+          action: "LOGIN_RATE_LIMITED",
+          entityType: "User",
+          ipAddress: ip,
+          details: { email: normalizedEmail, retryAfterSec: rate.retryAfterSec },
+        }),
+      ]);
       return NextResponse.json(
         {
           error: `Too many failed login attempts. Try again in ${rate.retryAfterSec} seconds.`,
@@ -56,13 +80,24 @@ export async function POST(req: Request) {
 
     if (!user || !user.isActive || !verifyPassword(password, user.passwordHash)) {
       recordLoginFailure(rateKey);
-      await recordAuditEvent({
-        actorId: user?.id ?? null,
-        actorRole: user?.role ?? "ANONYMOUS",
-        action: "LOGIN_FAILED",
-        entityType: "User",
-        details: { email: normalizedEmail },
-      });
+      await Promise.all([
+        recordLoginHistory({
+          userId: user?.id ?? null,
+          email: normalizedEmail,
+          success: false,
+          ipAddress: ip,
+          userAgent,
+          reason: !user ? "UNKNOWN_EMAIL" : !user.isActive ? "INACTIVE" : "INVALID_PASSWORD",
+        }),
+        recordAuditEvent({
+          actorId: user?.id ?? null,
+          actorRole: user?.role ?? "ANONYMOUS",
+          action: "LOGIN_FAILED",
+          entityType: "User",
+          ipAddress: ip,
+          details: { email: normalizedEmail },
+        }),
+      ]);
       return NextResponse.json(
         { error: "Invalid credentials or inactive account." },
         { status: 401 }
@@ -76,19 +111,32 @@ export async function POST(req: Request) {
       data: { lastLoginAt: new Date() },
     });
 
+    const ttlMs = 1000 * 60 * 60 * sessionHours;
     const token = signSessionToken({
       userId: user.id,
       role: user.role as UserRole,
-      exp: Date.now() + 1000 * 60 * 60 * 12,
+      tv: user.tokenVersion,
+      exp: Date.now() + ttlMs,
     });
 
-    await recordAuditEvent({
-      actorId: user.id,
-      actorRole: user.role,
-      action: "LOGIN",
-      entityType: "User",
-      entityId: user.id,
-    });
+    await Promise.all([
+      recordLoginHistory({
+        userId: user.id,
+        email: normalizedEmail,
+        success: true,
+        ipAddress: ip,
+        userAgent,
+        reason: "SUCCESS",
+      }),
+      recordAuditEvent({
+        actorId: user.id,
+        actorRole: user.role,
+        action: "LOGIN",
+        entityType: "User",
+        entityId: user.id,
+        ipAddress: ip,
+      }),
+    ]);
 
     const res = NextResponse.json({
       user: {
@@ -109,7 +157,7 @@ export async function POST(req: Request) {
       sameSite: "lax",
       secure: isHttps,
       path: "/",
-      maxAge: 60 * 60 * 12,
+      maxAge: 60 * 60 * sessionHours,
     });
 
     return res;

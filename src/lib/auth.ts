@@ -1,149 +1,59 @@
 import crypto from "node:crypto";
 import { cookies } from "next/headers";
 import { prisma } from "./prisma";
+import {
+  DEFAULT_ROLE_PERMISSIONS,
+  hasDefaultPermission,
+  type Permission,
+  type UserRole,
+} from "./permissions";
 
+export type { Permission, UserRole };
 export const SESSION_COOKIE_NAME = "fenan_session";
 
-export type UserRole =
-  | "SUPER_ADMIN"
-  | "CLINIC_MANAGER"
-  | "DENTIST"
-  | "DENTAL_ASSISTANT"
-  | "RECEPTIONIST"
-  | "ACCOUNTANT"
-  | "INVENTORY_MANAGER";
+// Cache role permission overrides in memory for 30s to avoid DB lookup on every check
+let rolePermCache: { data: Record<string, Permission[]>; expiresAt: number } | null = null;
 
-export type Permission =
-  | "dashboard:view"
-  | "reception:manage"
-  | "patients:view"
-  | "patients:write"
-  | "appointments:view"
-  | "appointments:write"
-  | "clinical:view"
-  | "clinical:write"
-  | "clinical:finalize"
-  | "prescriptions:issue"
-  | "treatment_plans:write"
-  | "imaging:view"
-  | "imaging:write"
-  | "billing:view"
-  | "billing:write"
-  | "billing:discount"
-  | "billing:refund"
-  | "inventory:view"
-  | "inventory:write"
-  | "lab:manage"
-  | "staff:manage"
-  | "reports:view"
-  | "settings:manage"
-  | "audit:view";
+export function invalidateRolePermissionCache() {
+  rolePermCache = null;
+}
 
-const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
-  SUPER_ADMIN: [
-    "dashboard:view",
-    "reception:manage",
-    "patients:view",
-    "patients:write",
-    "appointments:view",
-    "appointments:write",
-    "clinical:view",
-    "clinical:write",
-    "clinical:finalize",
-    "prescriptions:issue",
-    "treatment_plans:write",
-    "imaging:view",
-    "imaging:write",
-    "billing:view",
-    "billing:write",
-    "billing:discount",
-    "billing:refund",
-    "inventory:view",
-    "inventory:write",
-    "lab:manage",
-    "staff:manage",
-    "reports:view",
-    "settings:manage",
-    "audit:view",
-  ],
-  CLINIC_MANAGER: [
-    "dashboard:view",
-    "reception:manage",
-    "patients:view",
-    "patients:write",
-    "appointments:view",
-    "appointments:write",
-    "clinical:view",
-    "imaging:view",
-    "billing:view",
-    "billing:write",
-    "billing:discount",
-    "billing:refund",
-    "inventory:view",
-    "inventory:write",
-    "lab:manage",
-    "staff:manage",
-    "reports:view",
-    "settings:manage",
-    "audit:view",
-  ],
-  DENTIST: [
-    "dashboard:view",
-    "patients:view",
-    "patients:write",
-    "appointments:view",
-    "appointments:write",
-    "clinical:view",
-    "clinical:write",
-    "clinical:finalize",
-    "prescriptions:issue",
-    "treatment_plans:write",
-    "imaging:view",
-    "imaging:write",
-    "lab:manage",
-    "billing:view",
-  ],
-  DENTAL_ASSISTANT: [
-    "dashboard:view",
-    "patients:view",
-    "appointments:view",
-    "clinical:view",
-    "imaging:view",
-    "imaging:write",
-    "inventory:view",
-    "lab:manage",
-  ],
-  RECEPTIONIST: [
-    "dashboard:view",
-    "reception:manage",
-    "patients:view",
-    "patients:write",
-    "appointments:view",
-    "appointments:write",
-    "billing:view",
-    "billing:write",
-  ],
-  ACCOUNTANT: [
-    "dashboard:view",
-    "patients:view",
-    "billing:view",
-    "billing:write",
-    "billing:discount",
-    "billing:refund",
-    "reports:view",
-    "inventory:view",
-  ],
-  INVENTORY_MANAGER: [
-    "dashboard:view",
-    "inventory:view",
-    "inventory:write",
-    "reports:view",
-  ],
-};
+export async function getEffectivePermissions(role: string): Promise<Permission[]> {
+  if (role === "SUPER_ADMIN") {
+    return DEFAULT_ROLE_PERMISSIONS.SUPER_ADMIN;
+  }
+  const now = Date.now();
+  if (!rolePermCache || now > rolePermCache.expiresAt) {
+    try {
+      const rows = await prisma.rolePermissionConfig.findMany();
+      const map: Record<string, Permission[]> = {};
+      for (const r of rows) {
+        try {
+          const parsed = JSON.parse(r.permissionsJson);
+          if (Array.isArray(parsed)) {
+            map[r.role] = parsed as Permission[];
+          }
+        } catch {
+          // ignore malformed JSON
+        }
+      }
+      rolePermCache = { data: map, expiresAt: now + 30_000 };
+    } catch {
+      return DEFAULT_ROLE_PERMISSIONS[role as UserRole] ?? [];
+    }
+  }
+  return rolePermCache.data[role] ?? DEFAULT_ROLE_PERMISSIONS[role as UserRole] ?? [];
+}
 
 export function hasPermission(role: string, permission: Permission): boolean {
-  const perms = ROLE_PERMISSIONS[role as UserRole];
-  if (!perms) return false;
+  return hasDefaultPermission(role, permission);
+}
+
+export async function hasEffectivePermission(
+  role: string,
+  permission: Permission
+): Promise<boolean> {
+  const perms = await getEffectivePermissions(role);
   return perms.includes(permission);
 }
 
@@ -173,13 +83,16 @@ function getSecret(): string {
 // In-memory sliding-window rate limiter for login attempts (5 failures / 15 min)
 const loginAttempts = new Map<string, { count: number; resetAt: number }>();
 
-export function checkLoginRateLimit(key: string): { allowed: boolean; retryAfterSec: number } {
+export function checkLoginRateLimit(
+  key: string,
+  maxAttempts = 5
+): { allowed: boolean; retryAfterSec: number } {
   const now = Date.now();
   const entry = loginAttempts.get(key);
   if (!entry || now > entry.resetAt) {
     return { allowed: true, retryAfterSec: 0 };
   }
-  if (entry.count >= 5) {
+  if (entry.count >= maxAttempts) {
     return { allowed: false, retryAfterSec: Math.ceil((entry.resetAt - now) / 1000) };
   }
   return { allowed: true, retryAfterSec: 0 };
@@ -202,7 +115,7 @@ export function clearLoginFailures(key: string) {
 export function assertSameOrigin(req: Request): boolean {
   const origin = req.headers.get("origin");
   const host = req.headers.get("host");
-  if (!origin || !host) return true; // Non-browser API clients without Origin header
+  if (!origin || !host) return true;
   try {
     const originHost = new URL(origin).host;
     return originHost === host;
@@ -211,8 +124,10 @@ export function assertSameOrigin(req: Request): boolean {
   }
 }
 
-export function validatePasswordStrength(password: string): string | null {
-  if (password.length < 10) return "Password must be at least 10 characters long.";
+export function validatePasswordStrength(password: string, minLength = 10): string | null {
+  if (password.length < minLength) {
+    return `Password must be at least ${minLength} characters long.`;
+  }
   if (!/[A-Z]/.test(password)) return "Password must include an uppercase letter.";
   if (!/[a-z]/.test(password)) return "Password must include a lowercase letter.";
   if (!/[0-9]/.test(password)) return "Password must include a number.";
@@ -222,6 +137,7 @@ export function validatePasswordStrength(password: string): string | null {
 export interface SessionPayload {
   userId: string;
   role: UserRole;
+  tv?: number;
   exp: number;
 }
 
@@ -270,12 +186,18 @@ export async function getSessionUser() {
       fullName: true,
       phone: true,
       role: true,
+      title: true,
       specialty: true,
+      isDentist: true,
       isActive: true,
+      mustChangePassword: true,
+      tokenVersion: true,
     },
   });
   if (!user || !user.isActive) return null;
-  return user;
+  if ((payload.tv ?? 0) !== user.tokenVersion) return null;
+  const permissions = await getEffectivePermissions(user.role);
+  return { ...user, permissions };
 }
 
 export async function requirePermission(permission: Permission) {
@@ -283,10 +205,29 @@ export async function requirePermission(permission: Permission) {
   if (!user) {
     throw new Error("UNAUTHORIZED");
   }
-  if (!hasPermission(user.role, permission)) {
+  if (!user.permissions.includes(permission)) {
     throw new Error("FORBIDDEN");
   }
   return user;
+}
+
+export async function requireAnyPermission(permissions: Permission[]) {
+  const user = await getSessionUser();
+  if (!user) {
+    throw new Error("UNAUTHORIZED");
+  }
+  if (!permissions.some((p) => user.permissions.includes(p))) {
+    throw new Error("FORBIDDEN");
+  }
+  return user;
+}
+
+export function getClientIp(req: Request): string {
+  return (
+    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    req.headers.get("x-real-ip")?.trim() ||
+    "local"
+  );
 }
 
 export async function recordAuditEvent(params: {
@@ -295,6 +236,7 @@ export async function recordAuditEvent(params: {
   action: string;
   entityType: string;
   entityId?: string | null;
+  ipAddress?: string | null;
   details?: Record<string, unknown>;
 }) {
   try {
@@ -305,6 +247,7 @@ export async function recordAuditEvent(params: {
         action: params.action,
         entityType: params.entityType,
         entityId: params.entityId ?? null,
+        ipAddress: params.ipAddress ?? null,
         details: params.details ? JSON.stringify(params.details) : null,
       },
     });
@@ -313,10 +256,69 @@ export async function recordAuditEvent(params: {
   }
 }
 
-export function formatEtb(amount: number): string {
-  return `ETB ${amount.toLocaleString("en-US", {
+export async function recordFinancialAudit(params: {
+  actorId?: string | null;
+  actorName: string;
+  actorRole: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  referenceNumber?: string | null;
+  amountEtb?: number | string | null;
+  previousValue?: unknown;
+  newValue?: unknown;
+  notes?: string | null;
+}) {
+  try {
+    await prisma.financialAuditLog.create({
+      data: {
+        actorId: params.actorId ?? null,
+        actorName: params.actorName,
+        actorRole: params.actorRole,
+        action: params.action,
+        entityType: params.entityType,
+        entityId: params.entityId,
+        referenceNumber: params.referenceNumber ?? null,
+        amountEtb: params.amountEtb !== undefined && params.amountEtb !== null ? params.amountEtb : null,
+        previousValue:
+          params.previousValue !== undefined ? JSON.stringify(params.previousValue) : null,
+        newValue: params.newValue !== undefined ? JSON.stringify(params.newValue) : null,
+        notes: params.notes ?? null,
+      },
+    });
+  } catch (err) {
+    console.error("Failed to record financial audit:", err);
+  }
+}
+
+export async function recordLoginHistory(params: {
+  userId?: string | null;
+  email: string;
+  success: boolean;
+  ipAddress?: string | null;
+  userAgent?: string | null;
+  reason?: string | null;
+}) {
+  try {
+    await prisma.loginHistory.create({
+      data: {
+        userId: params.userId ?? null,
+        email: params.email,
+        success: params.success,
+        ipAddress: params.ipAddress ?? null,
+        userAgent: params.userAgent ?? null,
+        reason: params.reason ?? null,
+      },
+    });
+  } catch (err) {
+    console.error("Failed to record login history:", err);
+  }
+}
+
+export function formatEtb(amount: number | string | { toString(): string }): string {
+  const numeric = typeof amount === "number" ? amount : Number(amount.toString());
+  return `ETB ${numeric.toLocaleString("en-US", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
 }
-

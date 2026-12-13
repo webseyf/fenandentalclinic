@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { ContactStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { recordAuditEvent, requirePermission } from "@/lib/auth";
 
@@ -22,9 +23,13 @@ export async function PATCH(req: Request) {
   try {
     const user = await requirePermission("reception:manage");
     const { id, status } = (await req.json()) as { id: string; status: string };
+    const allowed: ContactStatus[] = ["NEW", "READ", "REPLIED"];
+    if (!allowed.includes(status as ContactStatus)) {
+      return NextResponse.json({ error: "Invalid contact status." }, { status: 400 });
+    }
     const updated = await prisma.contactMessage.update({
       where: { id },
-      data: { status },
+      data: { status: status as ContactStatus },
     });
     await recordAuditEvent({
       actorId: user.id,

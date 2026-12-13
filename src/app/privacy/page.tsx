@@ -7,22 +7,22 @@ import { CLINIC_INFO } from "@/lib/clinic-data";
 export default function PrivacyPage() {
   return (
     <PublicShell>
-      <section className="border-b border-[#DDD5C7] bg-[#FAF7F2] py-16 lg:py-20">
+      <section className="border-b border-[#E2E8F0] bg-[#F7F9FC] py-16 lg:py-20">
         <div className="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8 space-y-6">
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#B88E3D]">
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#0B63CE]">
             Data Protection & Privacy
           </p>
-          <h1 className="font-serif text-4xl font-semibold text-[#123524]">
+          <h1 className="font-serif text-4xl font-semibold text-[#0A2540]">
             Patient Privacy & Personal Data Protection Policy
           </h1>
-          <p className="text-sm leading-relaxed text-[#55615B]">
+          <p className="text-sm leading-relaxed text-[#475569]">
             Fenan Dental Clinic respects patient confidentiality and handles personal and health
             information in alignment with Ethiopia&apos;s Personal Data Protection Proclamation No.
             1321/2024.
           </p>
 
-          <div className="space-y-4 text-sm leading-relaxed text-[#55615B]">
-            <h2 className="font-serif text-2xl font-semibold text-[#123524]">
+          <div className="space-y-4 text-sm leading-relaxed text-[#475569]">
+            <h2 className="font-serif text-2xl font-semibold text-[#0A2540]">
               1. Information Collected via the Public Website
             </h2>
             <p>
@@ -31,7 +31,7 @@ export default function PrivacyPage() {
               provide solely to coordinate your dental consultation.
             </p>
 
-            <h2 className="font-serif text-2xl font-semibold text-[#123524]">
+            <h2 className="font-serif text-2xl font-semibold text-[#0A2540]">
               2. Protection of Sensitive Health Records
             </h2>
             <p>
@@ -41,7 +41,7 @@ export default function PrivacyPage() {
               indexes, or unauthenticated endpoints.
             </p>
 
-            <h2 className="font-serif text-2xl font-semibold text-[#123524]">
+            <h2 className="font-serif text-2xl font-semibold text-[#0A2540]">
               3. Patient Rights & Contact
             </h2>
             <p>
