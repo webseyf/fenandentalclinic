@@ -9,6 +9,11 @@ const feedbackRateMap = new Map<string, { count: number; resetAt: number }>();
 
 function checkFeedbackRate(ip: string): boolean {
   const now = Date.now();
+  if (feedbackRateMap.size > 500) {
+    for (const [k, v] of feedbackRateMap.entries()) {
+      if (now > v.resetAt) feedbackRateMap.delete(k);
+    }
+  }
   const entry = feedbackRateMap.get(ip);
   if (!entry || now > entry.resetAt) {
     feedbackRateMap.set(ip, { count: 1, resetAt: now + 60 * 60 * 1000 });

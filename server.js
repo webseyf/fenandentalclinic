@@ -1,8 +1,9 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 const fs = require("fs");
 const net = require("net");
+const os = require("os");
 const path = require("path");
-const { execFileSync } = require("child_process");
+const { execFile } = require("child_process");
 const { createServer } = require("http");
 const { parse } = require("url");
 const next = require("next");
@@ -53,26 +54,61 @@ for (const sub of [
   }
 }
 
-function appendErrorLog(kind, err) {
+function formatMemStats() {
+  const mem = process.memoryUsage();
+  return `rss=${Math.round(mem.rss / 1048576)}MB heap=${Math.round(
+    mem.heapUsed / 1048576
+  )}/${Math.round(mem.heapTotal / 1048576)}MB uptime=${Math.round(process.uptime())}s`;
+}
+
+function appendLifecycleLog(kind, detail) {
   try {
     const logDir = path.join(__dirname, "storage", "logs");
     fs.mkdirSync(logDir, { recursive: true });
-    const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
-    const entry = `[${new Date().toISOString()}] [${kind}] ${msg}\n`;
+    let msg;
+    if (detail instanceof Error) {
+      msg = `${detail.name}: ${detail.message}${detail.stack ? `\n${detail.stack}` : ""}`;
+    } else {
+      msg = String(detail);
+    }
+    const entry = `[${new Date().toISOString()}] [pid=${process.pid}] [host=${os.hostname()}] [${kind}] [${formatMemStats()}] ${msg}\n`;
     fs.appendFileSync(path.join(logDir, "server-errors.log"), entry, "utf8");
   } catch {
     // ignore log write failure
   }
 }
 
+function logEvent(kind, detail, isError = false) {
+  const summary =
+    detail instanceof Error ? `${detail.name}: ${detail.message}` : String(detail);
+  const line = `[${new Date().toISOString()}] [${kind}] [pid=${process.pid}] [${formatMemStats()}] ${summary}`;
+  if (isError) {
+    console.error(line);
+    if (detail instanceof Error && detail.stack) console.error(detail.stack);
+  } else {
+    console.log(line);
+  }
+  appendLifecycleLog(kind, detail);
+}
+
 process.on("uncaughtException", (err) => {
-  console.error("[uncaughtException]", err);
-  appendErrorLog("uncaughtException", err);
+  logEvent("uncaughtException", err, true);
 });
 
 process.on("unhandledRejection", (reason) => {
-  console.error("[unhandledRejection]", reason);
-  appendErrorLog("unhandledRejection", reason);
+  logEvent("unhandledRejection", reason instanceof Error ? reason : String(reason), true);
+});
+
+process.on("warning", (warning) => {
+  logEvent("processWarning", `${warning.name}: ${warning.message}`, false);
+});
+
+process.on("beforeExit", (code) => {
+  logEvent("beforeExit", `event loop empty with code=${code}`, false);
+});
+
+process.on("exit", (code) => {
+  appendLifecycleLog("processExit", `Node process exited with code=${code}`);
 });
 
 function testTcp(host, port, timeoutMs = 1000) {
@@ -88,6 +124,26 @@ function testTcp(host, port, timeoutMs = 1000) {
     socket.once("timeout", () => done(false));
     socket.once("error", () => done(false));
   });
+}
+
+function applySafePoolParams(urlStr) {
+  try {
+    const parsed = new URL(urlStr);
+    if (process.env.NODE_ENV === "production") {
+      if (!parsed.searchParams.has("connection_limit")) {
+        parsed.searchParams.set("connection_limit", process.env.DB_CONNECTION_LIMIT || "5");
+      }
+      if (!parsed.searchParams.has("pool_timeout")) {
+        parsed.searchParams.set("pool_timeout", "10");
+      }
+      if (!parsed.searchParams.has("connect_timeout")) {
+        parsed.searchParams.set("connect_timeout", "10");
+      }
+    }
+    return parsed.toString();
+  } catch {
+    return urlStr;
+  }
 }
 
 async function resolveAndProbeDatabaseUrl() {
@@ -117,8 +173,7 @@ async function resolveAndProbeDatabaseUrl() {
         const ipv4Ok = await testTcp("127.0.0.1", port);
         if (ipv4Ok) {
           parsed.hostname = "127.0.0.1";
-          process.env.DATABASE_URL = parsed.toString();
-          console.log(`[server.js] Normalized MySQL localhost -> 127.0.0.1:${port}`);
+          logEvent("dbProbe", `Normalized MySQL localhost -> 127.0.0.1:${port}`);
         } else {
           const sockets = [
             "/var/lib/mysql/mysql.sock",
@@ -128,124 +183,195 @@ async function resolveAndProbeDatabaseUrl() {
           const foundSocket = sockets.find((s) => fs.existsSync(s));
           if (foundSocket && !parsed.searchParams.get("socket")) {
             parsed.searchParams.set("socket", foundSocket);
-            process.env.DATABASE_URL = parsed.toString();
-            console.log(`[server.js] Configured MySQL Unix socket: ${foundSocket}`);
+            logEvent("dbProbe", `Configured MySQL Unix socket: ${foundSocket}`);
           }
         }
       }
     }
+    process.env.DATABASE_URL = applySafePoolParams(parsed.toString());
   } catch {
     // Ignore non-URL formats
   }
 }
 
-async function bootstrapDatabaseInProduction() {
+function runExecFileAsync(file, args, timeoutMs = 45000) {
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      file,
+      args,
+      { env: process.env, timeout: timeoutMs, maxBuffer: 2 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        if (stdout && stdout.trim()) console.log(stdout.trim());
+        if (stderr && stderr.trim()) console.error(stderr.trim());
+        if (err) return reject(err);
+        resolve();
+      }
+    );
+    child.on("error", reject);
+  });
+}
+
+let dbBootstrapState = "pending";
+let dbBootstrapStarted = false;
+
+// Runs asynchronously AFTER HTTP listen() so container health probes never time out
+// and DB/migration issues never crash or block an otherwise healthy web server.
+async function bootstrapDatabaseNonFatal() {
+  if (dbBootstrapStarted) return;
+  dbBootstrapStarted = true;
+
   if (process.env.NODE_ENV !== "production" || process.env.SKIP_AUTO_MIGRATE === "true") {
+    dbBootstrapState = "skipped";
     return;
   }
-  if (!process.env.DATABASE_URL) return;
+  if (!process.env.DATABASE_URL) {
+    dbBootstrapState = "skipped-no-url";
+    return;
+  }
 
-  // Fast pre-check: avoid spawning Prisma CLI on every restart if schema & users already exist
-  let needsMigrate = true;
+  dbBootstrapState = "running";
+  let dbReachable = false;
+  let needsMigrate = false;
   let userCount = -1;
+  let checkClient = null;
+
   try {
     const { PrismaClient } = require("@prisma/client");
-    const checkClient = new PrismaClient({
+    checkClient = new PrismaClient({
       datasources: { db: { url: process.env.DATABASE_URL } },
     });
-    const migrations = await checkClient.$queryRawUnsafe(
-      "SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL"
+    await checkClient.$queryRawUnsafe("SELECT 1");
+    dbReachable = true;
+    try {
+      const migrations = await checkClient.$queryRawUnsafe(
+        "SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL"
+      );
+      const applied = new Set(migrations.map((m) => m.migration_name));
+      const migDir = path.join(__dirname, "prisma", "migrations");
+      const diskMigs = fs
+        .readdirSync(migDir, { withFileTypes: true })
+        .filter((d) => d.isDirectory())
+        .map((d) => d.name);
+      needsMigrate = diskMigs.some((m) => !applied.has(m));
+      userCount = await checkClient.user.count();
+    } catch {
+      // Database is reachable, but _prisma_migrations or User table does not exist yet
+      needsMigrate = true;
+    }
+  } catch (err) {
+    dbReachable = false;
+    dbBootstrapState = "unreachable-nonfatal";
+    logEvent(
+      "dbBootstrapUnreachable",
+      `Database unreachable during boot (${err instanceof Error ? err.message : String(err)}); continuing without crashing HTTP server`,
+      true
     );
-    const applied = new Set(migrations.map((m) => m.migration_name));
-    const migDir = path.join(__dirname, "prisma", "migrations");
-    const diskMigs = fs
-      .readdirSync(migDir, { withFileTypes: true })
-      .filter((d) => d.isDirectory())
-      .map((d) => d.name);
-    needsMigrate = diskMigs.some((m) => !applied.has(m));
-    userCount = await checkClient.user.count();
-    await checkClient.$disconnect();
-  } catch {
-    needsMigrate = true;
+  } finally {
+    if (checkClient) {
+      await checkClient.$disconnect().catch(() => {});
+      checkClient = null;
+    }
   }
+
+  if (!dbReachable) return;
 
   if (needsMigrate) {
     const prismaCli = path.join(__dirname, "node_modules", "prisma", "build", "index.js");
     if (fs.existsSync(prismaCli)) {
       try {
-        execFileSync(process.execPath, [prismaCli, "migrate", "deploy"], {
-          stdio: "inherit",
-          env: process.env,
-          timeout: 30000,
-        });
+        await runExecFileAsync(process.execPath, [prismaCli, "migrate", "deploy"], 45000);
+        logEvent("autoMigrate", "Prisma migrate deploy verified cleanly");
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        console.error("[server.js] Auto migrate deploy skipped/failed:", msg);
-        appendErrorLog("autoMigrate", err);
+        logEvent("autoMigrateNonFatal", err, true);
+        dbBootstrapState = "error-nonfatal";
       }
     }
   }
 
-  // If the User table is empty (or wasn't checked yet), seed initial data
   if (userCount <= 0) {
+    let seedCheckClient = null;
     try {
       const { PrismaClient } = require("@prisma/client");
-      const checkClient = new PrismaClient({
+      seedCheckClient = new PrismaClient({
         datasources: { db: { url: process.env.DATABASE_URL } },
       });
-      userCount = await checkClient.user.count();
-      await checkClient.$disconnect();
-      if (userCount === 0) {
-        const seedFile = path.join(__dirname, "prisma", "seed.ts");
-        if (fs.existsSync(seedFile)) {
-          execFileSync(process.execPath, [seedFile], {
-            stdio: "inherit",
-            env: process.env,
-            timeout: 30000,
-          });
+      userCount = await seedCheckClient.user.count();
+    } catch (err) {
+      logEvent("autoSeedPrecheckNonFatal", err, true);
+      dbBootstrapState = "error-nonfatal";
+      userCount = -1;
+    } finally {
+      if (seedCheckClient) {
+        await seedCheckClient.$disconnect().catch(() => {});
+        seedCheckClient = null;
+      }
+    }
+
+    if (userCount === 0) {
+      const seedFile = path.join(__dirname, "prisma", "seed.ts");
+      if (fs.existsSync(seedFile)) {
+        try {
+          await runExecFileAsync(process.execPath, [seedFile], 45000);
+          logEvent("autoSeed", "Initial clinic seed completed cleanly");
+        } catch (err) {
+          logEvent("autoSeedNonFatal", err, true);
+          dbBootstrapState = "error-nonfatal";
         }
       }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      console.error("[server.js] Auto seed check skipped:", msg);
-      appendErrorLog("autoSeed", err);
     }
+  }
+
+  if (dbBootstrapState === "running") {
+    dbBootstrapState = "ready";
   }
 }
 
 const dev = process.env.NODE_ENV !== "production";
-const hostname = process.env.HOSTNAME || "0.0.0.0";
+// Never bind/configure Next.js with container IDs from process.env.HOSTNAME
+const bindHost = process.env.BIND_HOST || "0.0.0.0";
 const port = parseInt(process.env.PORT || "3000", 10);
 
-const app = next({ dev, hostname, port });
+const app = next({ dev, hostname: bindHost, port });
 const handle = app.getRequestHandler();
 
 let serverInstance = null;
+let shuttingDown = false;
 
 (async () => {
+  logEvent(
+    "startup",
+    `Booting Fenan Dental Platform (env=${process.env.NODE_ENV || "development"}, container=${os.hostname()}, bind=${bindHost}:${port})`
+  );
+
   await resolveAndProbeDatabaseUrl();
-  await bootstrapDatabaseInProduction();
   await app.prepare();
 
   serverInstance = createServer(async (req, res) => {
     try {
-      if (req.url === "/healthz") {
+      const parsedUrl = parse(req.url || "/", true);
+      if (parsedUrl.pathname === "/healthz" || parsedUrl.pathname === "/livez") {
+        const mem = process.memoryUsage();
         res.statusCode = 200;
         res.setHeader("Content-Type", "application/json");
         res.end(
           JSON.stringify({
             ok: true,
+            pid: process.pid,
+            container: os.hostname(),
             uptimeSec: Math.round(process.uptime()),
             env: process.env.NODE_ENV || "development",
+            dbBootstrap: dbBootstrapState,
+            memoryMb: {
+              rss: Math.round(mem.rss / 1048576),
+              heapUsed: Math.round(mem.heapUsed / 1048576),
+            },
           })
         );
         return;
       }
-      const parsedUrl = parse(req.url, true);
       await handle(req, res, parsedUrl);
     } catch (err) {
-      console.error("Error handling request:", req.url, err);
-      appendErrorLog("requestError", err);
+      logEvent("requestError", err, true);
       if (!res.headersSent) {
         res.statusCode = 500;
         res.setHeader("Content-Type", "text/plain");
@@ -255,34 +381,53 @@ let serverInstance = null;
   });
 
   serverInstance.once("error", (err) => {
-    console.error("Server startup error:", err);
-    appendErrorLog("startupError", err);
+    logEvent("startupError", err, true);
     process.exit(1);
   });
 
-  // Under Phusion Passenger on cPanel, Passenger intercepts listen(); passing port works in both standalone and Passenger.
-  serverInstance.listen(port, () => {
-    console.log(
-      `> Fenan Dental Platform ready on http://${hostname}:${port} (${process.env.NODE_ENV || "development"})`
+  serverInstance.listen(port, bindHost, () => {
+    logEvent(
+      "ready",
+      `Fenan Dental Platform listening on http://${bindHost}:${port} (container=${os.hostname()})`
     );
+    // Non-blocking background schema/seed check after HTTP server is ready
+    void bootstrapDatabaseNonFatal();
   });
 })().catch((err) => {
-  console.error("Server startup failed:", err);
-  appendErrorLog("prepareError", err);
+  logEvent("prepareError", err, true);
   process.exit(1);
 });
 
-function gracefulShutdown(signal) {
-  console.log(`Received ${signal}, shutting down cleanly...`);
+async function gracefulShutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  logEvent("shutdownSignal", `Received ${signal}, shutting down cleanly...`);
+
+  const forceTimer = setTimeout(() => {
+    logEvent("shutdownTimeout", `Forced exit after 5s waiting for ${signal}`, true);
+    process.exit(0);
+  }, 5000);
+  forceTimer.unref();
+
+  try {
+    if (globalThis.__fenanPrisma && typeof globalThis.__fenanPrisma.$disconnect === "function") {
+      await globalThis.__fenanPrisma.$disconnect().catch(() => {});
+    }
+  } catch {
+    // ignore disconnect errors during shutdown
+  }
+
   if (serverInstance) {
     serverInstance.close(() => {
+      logEvent("shutdownComplete", `HTTP server closed cleanly after ${signal}`);
       process.exit(0);
     });
-    setTimeout(() => process.exit(0), 5000).unref();
   } else {
     process.exit(0);
   }
 }
 
-process.on("SIGTERM", () => gracefulShutdown("SIGTERM"));
-process.on("SIGINT", () => gracefulShutdown("SIGINT"));
+process.on("SIGTERM", () => void gracefulShutdown("SIGTERM"));
+process.on("SIGINT", () => void gracefulShutdown("SIGINT"));
+process.on("SIGHUP", () => void gracefulShutdown("SIGHUP"));
+process.on("SIGQUIT", () => void gracefulShutdown("SIGQUIT"));
