@@ -1,7 +1,7 @@
 "use client";
 
-import React from "react";
-import { Loader2, X } from "lucide-react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Check, ChevronDown, Loader2, Search, X } from "lucide-react";
 
 type ButtonVariant = "primary" | "secondary" | "navy" | "danger" | "ghost";
 type ButtonSize = "sm" | "md" | "lg";
@@ -33,8 +33,8 @@ export function Button({
 
   const sizes: Record<ButtonSize, string> = {
     sm: "px-3 py-1.5 text-xs",
-    md: "px-4 py-2 text-xs",
-    lg: "px-5 py-2.5 text-sm",
+    md: "px-4 py-2.5 text-sm",
+    lg: "px-6 py-3 text-base",
   };
 
   return (
@@ -43,7 +43,7 @@ export function Button({
       className={`${base} ${variants[variant]} ${sizes[size]} ${className}`}
       {...props}
     >
-      {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+      {loading && <Loader2 className="h-4 w-4 animate-spin" />}
       {children}
     </button>
   );
@@ -70,7 +70,7 @@ export function Badge({
   };
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${tones[tone]} ${className}`}
+      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${tones[tone]} ${className}`}
     >
       {children}
     </span>
@@ -92,9 +92,9 @@ export function PageHeader({
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#0A2540]">
           {title}
         </h1>
-        {subtitle && <p className="mt-1 text-xs text-[#475569]">{subtitle}</p>}
+        {subtitle && <p className="mt-1 text-sm text-[#475569]">{subtitle}</p>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2.5">{actions}</div>}
     </div>
   );
 }
@@ -119,7 +119,7 @@ export function AlertBanner({
   return (
     <div
       role="status"
-      className={`no-print flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs font-medium ${styles}`}
+      className={`no-print flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm font-medium ${styles}`}
     >
       <span>{message}</span>
       {onDismiss && (
@@ -129,7 +129,7 @@ export function AlertBanner({
           className="rounded-lg p-1 hover:bg-black/5 cursor-pointer"
           aria-label="Dismiss alert"
         >
-          <X className="h-3.5 w-3.5" />
+          <X className="h-4 w-4" />
         </button>
       )}
     </div>
@@ -156,17 +156,17 @@ export function Modal({
         className={`w-full ${maxWidth} rounded-2xl border border-[#E2E8F0] bg-white shadow-2xl my-auto`}
       >
         <div className="no-print flex items-center justify-between border-b border-[#E2E8F0] px-6 py-4">
-          <h2 className="text-base font-bold text-[#0A2540]">{title}</h2>
+          <h2 className="text-lg font-bold text-[#0A2540]">{title}</h2>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0A2540] cursor-pointer"
+            className="rounded-lg p-1.5 text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0A2540] cursor-pointer"
             aria-label="Close dialog"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="p-6 max-h-[82vh] overflow-y-auto">{children}</div>
+        <div className="p-6 max-h-[84vh] overflow-y-auto">{children}</div>
       </div>
     </div>
   );
@@ -184,21 +184,175 @@ export function EmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="rounded-2xl border border-dashed border-[#CBD5E1] bg-white p-10 text-center space-y-2">
+    <div className="rounded-2xl border border-dashed border-[#CBD5E1] bg-white p-10 text-center space-y-2.5">
       {icon && (
-        <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-[#EAF2FD] text-[#0B63CE]">
+        <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-[#EAF2FD] text-[#0B63CE]">
           {icon}
         </div>
       )}
-      <p className="text-sm font-semibold text-[#0A2540]">{title}</p>
-      {description && <p className="text-xs text-[#475569] max-w-md mx-auto">{description}</p>}
+      <p className="text-base font-semibold text-[#0A2540]">{title}</p>
+      {description && <p className="text-sm text-[#475569] max-w-md mx-auto">{description}</p>}
       {action && <div className="pt-2">{action}</div>}
     </div>
   );
 }
 
+export interface SearchableOption {
+  value: string;
+  label: string;
+  sublabel?: string;
+}
+
+export function SearchableSelect({
+  value,
+  onChange,
+  options,
+  placeholder = "Select...",
+  searchPlaceholder = "Type to search...",
+  emptyOptionLabel,
+  disabled = false,
+  className = "",
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  options: SearchableOption[];
+  placeholder?: string;
+  searchPlaceholder?: string;
+  emptyOptionLabel?: string;
+  disabled?: boolean;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const containerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    function handleOutside(e: MouseEvent) {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    }
+    if (open) {
+      document.addEventListener("mousedown", handleOutside);
+      setTimeout(() => inputRef.current?.focus(), 20);
+    }
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [open]);
+
+  const selected = useMemo(
+    () => options.find((opt) => opt.value === value) || null,
+    [options, value]
+  );
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return options;
+    return options.filter(
+      (o) =>
+        o.label.toLowerCase().includes(q) ||
+        (o.sublabel && o.sublabel.toLowerCase().includes(q))
+    );
+  }, [options, query]);
+
+  return (
+    <div ref={containerRef} className={`relative ${className}`}>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => {
+          setQuery("");
+          setOpen((v) => !v);
+        }}
+        className="flex w-full items-center justify-between gap-2 rounded-xl border border-[#CBD5E1] bg-[#F7F9FC] px-3.5 py-2.5 text-left text-sm text-[#0F172A] transition-colors hover:border-[#0B63CE]/60 focus:border-[#0B63CE] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0B63CE]/15 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+      >
+        <span className={`truncate ${selected ? "text-[#0F172A]" : "text-slate-500"}`}>
+          {selected
+            ? selected.sublabel
+              ? `${selected.label} — ${selected.sublabel}`
+              : selected.label
+            : emptyOptionLabel || placeholder}
+        </span>
+        <ChevronDown className="h-4 w-4 shrink-0 text-[#475569]" />
+      </button>
+
+      {open && (
+        <div className="absolute left-0 right-0 z-50 mt-1.5 rounded-xl border border-[#CBD5E1] bg-white shadow-xl overflow-hidden">
+          <div className="flex items-center gap-2 border-b border-[#E2E8F0] bg-[#F7F9FC] px-3 py-2">
+            <Search className="h-4 w-4 shrink-0 text-[#475569]" />
+            <input
+              ref={inputRef}
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setOpen(false);
+              }}
+              placeholder={searchPlaceholder}
+              className="w-full bg-transparent text-sm text-[#0F172A] placeholder:text-slate-400 focus:outline-none"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                className="text-slate-400 hover:text-[#0A2540] cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+          <div className="max-h-60 overflow-y-auto py-1">
+            {emptyOptionLabel && (
+              <button
+                type="button"
+                onClick={() => {
+                  onChange("");
+                  setOpen(false);
+                }}
+                className={`flex w-full items-center justify-between px-3.5 py-2 text-left text-sm hover:bg-[#F7F9FC] cursor-pointer ${
+                  value === "" ? "bg-[#EAF2FD] font-semibold text-[#0B63CE]" : "text-[#475569]"
+                }`}
+              >
+                <span>{emptyOptionLabel}</span>
+                {value === "" && <Check className="h-4 w-4 text-[#0B63CE]" />}
+              </button>
+            )}
+            {filtered.length === 0 ? (
+              <p className="px-3.5 py-3 text-sm text-[#64748B]">No matches found.</p>
+            ) : (
+              filtered.map((opt) => {
+                const active = opt.value === value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => {
+                      onChange(opt.value);
+                      setOpen(false);
+                    }}
+                    className={`flex w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-sm hover:bg-[#F7F9FC] cursor-pointer ${
+                      active ? "bg-[#EAF2FD] font-semibold text-[#0B63CE]" : "text-[#0F172A]"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate">{opt.label}</p>
+                      {opt.sublabel && (
+                        <p className="truncate text-xs text-[#64748B]">{opt.sublabel}</p>
+                      )}
+                    </div>
+                    {active && <Check className="h-4 w-4 shrink-0 text-[#0B63CE]" />}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export const inputClass =
-  "w-full rounded-xl border border-[#CBD5E1] bg-[#F7F9FC] px-3 py-2 text-xs text-[#0F172A] placeholder:text-slate-400 transition-colors focus:border-[#0B63CE] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0B63CE]/15";
+  "w-full rounded-xl border border-[#CBD5E1] bg-[#F7F9FC] px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 transition-colors focus:border-[#0B63CE] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0B63CE]/15";
 
-export const labelClass = "block text-xs font-semibold text-[#0A2540] mb-1";
-
+export const labelClass = "block text-[13px] font-semibold text-[#0A2540] mb-1.5";

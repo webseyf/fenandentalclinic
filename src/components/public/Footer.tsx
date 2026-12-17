@@ -47,6 +47,7 @@ export function Footer() {
               <li><Link href="/smile-gallery" className="hover:text-white">{t.nav.gallery}</Link></li>
               <li><Link href="/patient-guide" className="hover:text-white">{t.nav.guide}</Link></li>
               <li><Link href="/journal" className="hover:text-white">{t.nav.journal}</Link></li>
+              <li><Link href="/feedback" className="hover:text-white">Patient Feedback</Link></li>
               <li><Link href="/contact" className="hover:text-white">{t.nav.contact}</Link></li>
               <li><Link href="/book" className="hover:text-white">{t.nav.bookCta}</Link></li>
             </ul>

@@ -60,4 +60,14 @@ body {
   .no-print {
     display: none !important;
   }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+}
+
+@media not print {
+  .only-print {
+    display: none !important;
+  }
 }

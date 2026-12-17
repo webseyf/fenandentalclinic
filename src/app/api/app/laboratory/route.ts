@@ -76,7 +76,7 @@ export async function GET() {
       }),
       prisma.dentalLaboratory.findMany({ orderBy: { name: "asc" } }),
       prisma.patient.findMany({
-        select: { id: true, patientCode: true, fullName: true },
+        select: { id: true, patientCode: true, fullName: true, phone: true },
         orderBy: { fullName: "asc" },
       }),
       prisma.user.findMany({
@@ -422,6 +422,13 @@ export async function PATCH(req: Request) {
       laboratoryName = body.laboratoryName.trim();
     }
 
+    if (body.caseType && !VALID_CATEGORIES.includes(body.caseType)) {
+      return NextResponse.json({ error: "Invalid laboratory case category." }, { status: 400 });
+    }
+    if (body.priority && !VALID_PRIORITIES.includes(body.priority)) {
+      return NextResponse.json({ error: "Invalid laboratory priority." }, { status: 400 });
+    }
+
     const actualCost =
       body.actualCostEtb !== undefined ? toDecimal(body.actualCostEtb) : existing.actualCostEtb;
     const estimatedCost =
@@ -457,6 +464,11 @@ export async function PATCH(req: Request) {
         where: { id: existing.id },
         data: {
           status: nextStatus,
+          caseType: body.caseType ? (body.caseType as LabCaseCategory) : undefined,
+          procedure: body.procedure?.trim() ? body.procedure.trim() : undefined,
+          teeth: body.teeth !== undefined ? body.teeth?.trim() || null : undefined,
+          shade: body.shade !== undefined ? body.shade?.trim() || null : undefined,
+          priority: body.priority ? (body.priority as LabPriority) : undefined,
           laboratoryId: body.laboratoryId !== undefined ? body.laboratoryId || null : undefined,
           laboratoryName,
           expectedDelivery:

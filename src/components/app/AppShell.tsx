@@ -123,7 +123,7 @@ export function AppShell({
           key={item.href}
           href={item.href}
           onClick={closeOnClick ? () => setSidebarOpen(false) : undefined}
-          className={`flex items-center gap-3 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer ${
+          className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors cursor-pointer ${
             active
               ? "bg-[#0B63CE] text-white shadow-sm"
               : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
@@ -154,8 +154,8 @@ export function AppShell({
             href="/app/profile"
             className="block rounded-xl p-2 -m-2 hover:bg-slate-800/70 transition-colors"
           >
-            <p className="text-xs font-semibold text-white truncate">{user.fullName}</p>
-            <p className="text-[11px] text-blue-300 uppercase tracking-wider mt-0.5">
+            <p className="text-sm font-semibold text-white truncate">{user.fullName}</p>
+            <p className="text-xs text-blue-300 uppercase tracking-wider mt-0.5">
               {user.role.replace(/_/g, " ")} · My Profile
             </p>
           </Link>

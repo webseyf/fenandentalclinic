@@ -1,12 +1,11 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   CheckCircle2,
+  CreditCard,
   Download,
-  Edit3,
   FileText,
-  Lock,
   Plus,
   Printer,
   Receipt,
@@ -23,10 +22,21 @@ import {
   EmptyState,
   Modal,
   PageHeader,
+  SearchableSelect,
   inputClass,
   labelClass,
 } from "@/components/ui/ClinicUI";
-import { downloadInvoicePdf } from "@/lib/pdf-export";
+import { downloadReceiptPdf } from "@/lib/pdf-export";
+
+interface InvoiceItemRow {
+  id: string;
+  serviceId?: string | null;
+  description: string;
+  toothRef: string | null;
+  quantity: number;
+  unitPrice: number;
+  lineTotal: number;
+}
 
 interface PaymentRow {
   id: string;
@@ -34,21 +44,11 @@ interface PaymentRow {
   amountEtb: number;
   method: string;
   referenceNumber: string | null;
+  paidAt: string;
   isRefund: boolean;
   isReversal: boolean;
   isReversed: boolean;
-  paidAt: string;
   receivedBy?: { fullName: string };
-}
-
-interface InvoiceItemRow {
-  id: string;
-  serviceId?: string | null;
-  description: string;
-  toothRef?: string | null;
-  quantity: number;
-  unitPrice: number;
-  lineTotal: number;
 }
 
 interface InvoiceRow {
@@ -131,15 +131,25 @@ interface FinAuditRow {
   createdAt: string;
 }
 
+const PAYMENT_METHODS = [
+  { value: "CASH", label: "Cash" },
+  { value: "TELEBIRR", label: "Telebirr" },
+  { value: "CBE_BIRR", label: "CBE Birr" },
+  { value: "BANK_TRANSFER", label: "Bank Transfer" },
+  { value: "POS_CARD", label: "POS Card" },
+];
+
 const fmtEtb = (n: number) =>
   `ETB ${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-export default function BillingFinancePage() {
-  const [tab, setTab] = useState<"dashboard" | "invoices" | "expenses" | "closing" | "audit">(
-    "dashboard"
+export default function BillingPage() {
+  const [tab, setTab] = useState<"records" | "dashboard" | "expenses" | "closing" | "audit">(
+    "records"
   );
   const [invoices, setInvoices] = useState<InvoiceRow[]>([]);
-  const [patients, setPatients] = useState<{ id: string; patientCode: string; fullName: string }[]>([]);
+  const [patients, setPatients] = useState<
+    { id: string; patientCode: string; fullName: string; phone?: string }[]
+  >([]);
   const [services, setServices] = useState<
     { id: string; nameEn: string; defaultPriceEtb: number }[]
   >([]);
@@ -157,6 +167,7 @@ export default function BillingFinancePage() {
 
   const [expenses, setExpenses] = useState<ExpenseRow[]>([]);
   const [expCategories, setExpCategories] = useState<{ id: string; name: string }[]>([]);
+  const [expSearch, setExpSearch] = useState("");
 
   const [closingSummary, setClosingSummary] = useState<{
     suggestedOpeningEtb: number;
@@ -167,25 +178,28 @@ export default function BillingFinancePage() {
   const [closings, setClosings] = useState<ClosingRow[]>([]);
 
   const [alert, setAlert] = useState<{ type: "success" | "error"; message: string } | null>(null);
-  const [invSearch, setInvSearch] = useState("");
-  const [invStatusFilter, setInvStatusFilter] = useState("");
+  const [recSearch, setRecSearch] = useState("");
+  const [recStatusFilter, setRecStatusFilter] = useState("");
+  const [recMethodFilter, setRecMethodFilter] = useState("");
 
-  // Invoice builder modal
-  const [invModalOpen, setInvModalOpen] = useState(false);
-  const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
+  // Fast 1-Step Record Payment & Print Modal
+  const [recordModalOpen, setRecordModalOpen] = useState(false);
   const [patientId, setPatientId] = useState("");
-  const [invDentistId, setInvDentistId] = useState("");
+  const [dentistId, setDentistId] = useState("");
   const [lineItems, setLineItems] = useState<
     { serviceId: string; description: string; toothRef: string; quantity: number; unitPrice: number }[]
   >([{ serviceId: "", description: "Teeth Cleaning", toothRef: "", quantity: 1, unitPrice: 2200 }]);
   const [discountEtb, setDiscountEtb] = useState(0);
   const [discountReason, setDiscountReason] = useState("");
-  const [applyTax, setApplyTax] = useState(false);
-  const [invNotes, setInvNotes] = useState("");
-  const [savingInv, setSavingInv] = useState(false);
+  const [payTiming, setPayTiming] = useState<"FULL" | "PARTIAL" | "UNPAID">("FULL");
+  const [quickPayMethod, setQuickPayMethod] = useState("CASH");
+  const [quickPayAmount, setQuickPayAmount] = useState("");
+  const [quickPayRef, setQuickPayRef] = useState("");
+  const [quickPayNotes, setQuickPayNotes] = useState("");
+  const [savingRecord, setSavingRecord] = useState(false);
 
-  // Payment / Refund modal
-  const [payInvoice, setPayInvoice] = useState<InvoiceRow | null>(null);
+  // Collect Remaining Balance / Refund Modal
+  const [payTarget, setPayTarget] = useState<InvoiceRow | null>(null);
   const [isRefund, setIsRefund] = useState(false);
   const [payAmount, setPayAmount] = useState(0);
   const [payMethod, setPayMethod] = useState("CASH");
@@ -193,7 +207,7 @@ export default function BillingFinancePage() {
   const [payNotes, setPayNotes] = useState("");
   const [processingPay, setProcessingPay] = useState(false);
 
-  // Receipt modal
+  // Printable Receipt Modal
   const [receiptView, setReceiptView] = useState<{
     invoice: InvoiceRow;
     payment: PaymentRow;
@@ -259,10 +273,24 @@ export default function BillingFinancePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function openNewInvoiceModal() {
-    setEditingDraftId(null);
+  const patientOptions = useMemo(
+    () =>
+      patients.map((p) => ({
+        value: p.id,
+        label: p.fullName,
+        sublabel: `${p.patientCode}${p.phone ? ` · ${p.phone}` : ""}`,
+      })),
+    [patients]
+  );
+
+  const dentistOptions = useMemo(
+    () => dentists.map((d) => ({ value: d.id, label: d.fullName })),
+    [dentists]
+  );
+
+  function openQuickRecordModal() {
     setPatientId(patients[0]?.id || "");
-    setInvDentistId("");
+    setDentistId("");
     const firstSvc = services[0];
     setLineItems([
       {
@@ -275,127 +303,96 @@ export default function BillingFinancePage() {
     ]);
     setDiscountEtb(0);
     setDiscountReason("");
-    setApplyTax(false);
-    setInvNotes("");
-    setInvModalOpen(true);
+    setPayTiming("FULL");
+    setQuickPayMethod("CASH");
+    setQuickPayAmount("");
+    setQuickPayRef("");
+    setQuickPayNotes("");
+    setRecordModalOpen(true);
   }
 
-  function openEditDraft(inv: InvoiceRow) {
-    setEditingDraftId(inv.id);
-    setPatientId(inv.patient.id);
-    setInvDentistId(inv.dentistId || "");
-    setLineItems(
-      inv.items.map((it) => ({
-        serviceId: it.serviceId || "",
-        description: it.description,
-        toothRef: it.toothRef || "",
-        quantity: it.quantity,
-        unitPrice: it.unitPrice,
-      }))
+  const netCharge = useMemo(() => {
+    const sub = lineItems.reduce(
+      (s, it) => s + (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0),
+      0
     );
-    setDiscountEtb(inv.discountEtb);
-    setDiscountReason(inv.discountReason || "");
-    setInvNotes("");
-    setInvModalOpen(true);
-  }
+    return Math.max(0, sub - (Number(discountEtb) || 0));
+  }, [lineItems, discountEtb]);
 
-  async function submitInvoice(asDraft: boolean) {
-    setSavingInv(true);
+  async function submitQuickRecord(e: React.FormEvent, openReceiptAfter = true) {
+    e.preventDefault();
+    if (!patientId) {
+      setAlert({ type: "error", message: "Please select a patient first." });
+      return;
+    }
+    setSavingRecord(true);
     setAlert(null);
     try {
+      const idempotencyKey = `rec-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const immediatePayment =
+        payTiming === "UNPAID"
+          ? null
+          : {
+              method: quickPayMethod,
+              amountEtb: payTiming === "PARTIAL" ? Number(quickPayAmount) : netCharge,
+              referenceNumber: quickPayRef,
+              notes: quickPayNotes,
+              idempotencyKey,
+            };
+
       const res = await fetch("/api/app/billing", {
-        method: editingDraftId ? "PATCH" : "POST",
+        method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(
-          editingDraftId
-            ? {
-                action: "edit",
-                invoiceId: editingDraftId,
-                dentistId: invDentistId || null,
-                items: lineItems,
-                discountEtb,
-                discountReason,
-                notes: invNotes,
-              }
-            : {
-                patientId,
-                dentistId: invDentistId || undefined,
-                items: lineItems,
-                discountEtb,
-                discountReason,
-                applyTax,
-                isDraft: asDraft,
-                notes: invNotes,
-              }
-        ),
+        body: JSON.stringify({
+          patientId,
+          dentistId: dentistId || undefined,
+          items: lineItems,
+          discountEtb,
+          discountReason,
+          isDraft: false,
+          notes: quickPayNotes,
+          immediatePayment,
+        }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to save invoice");
-      setInvModalOpen(false);
+      if (!res.ok) throw new Error(data.error || "Failed to save payment record");
+
+      setRecordModalOpen(false);
+      await loadAll();
+
+      if (data.payment && openReceiptAfter) {
+        setReceiptView({ invoice: data.invoice, payment: data.payment });
+      }
       setAlert({
         type: "success",
-        message: editingDraftId
-          ? "Draft invoice updated."
-          : asDraft
-          ? "Invoice saved as Draft."
-          : `Invoice ${data.invoice.invoiceNumber} issued.`,
+        message: data.payment
+          ? `Payment ${data.payment.receiptNumber} (${quickPayMethod.replace(/_/g, " ")}) recorded!`
+          : `Record ${data.invoice.invoiceNumber} saved with pending balance.`,
       });
-      loadAll();
     } catch (err) {
       setAlert({
         type: "error",
-        message: err instanceof Error ? err.message : "Invoice save failed",
+        message: err instanceof Error ? err.message : "Failed to save record",
       });
     } finally {
-      setSavingInv(false);
+      setSavingRecord(false);
     }
   }
 
-  async function finalizeDraft(invoiceId: string) {
-    const res = await fetch("/api/app/billing", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "finalize", invoiceId }),
-    });
-    if (res.ok) {
-      setAlert({ type: "success", message: "Invoice finalized and ready for payment." });
-      loadAll();
-    }
-  }
-
-  async function voidInvoice(invoiceId: string) {
-    const res = await fetch("/api/app/billing", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "void",
-        invoiceId,
-        voidReason: "Voided by authorized billing staff",
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setAlert({ type: "error", message: data.error || "Cannot void invoice" });
-      return;
-    }
-    setAlert({ type: "success", message: "Invoice voided." });
-    loadAll();
-  }
-
-  async function submitPayment(e: React.FormEvent) {
+  async function submitFollowUpPayment(e: React.FormEvent) {
     e.preventDefault();
-    if (!payInvoice) return;
+    if (!payTarget) return;
     setProcessingPay(true);
     setAlert(null);
     try {
-      const idempotencyKey = `${payInvoice.id}-${Date.now()}-${Math.random()
+      const idempotencyKey = `${payTarget.id}-${Date.now()}-${Math.random()
         .toString(36)
         .slice(2, 8)}`;
       const res = await fetch("/api/app/billing", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          invoiceId: payInvoice.id,
+          invoiceId: payTarget.id,
           amountEtb: payAmount,
           method: payMethod,
           referenceNumber: payRef,
@@ -406,14 +403,20 @@ export default function BillingFinancePage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Transaction failed");
-      setPayInvoice(null);
+      setPayTarget(null);
       setPayRef("");
       setPayNotes("");
+      await loadAll();
+      if (data.updatedInvoice && data.payment) {
+        setReceiptView({ invoice: data.updatedInvoice, payment: data.payment });
+      }
       setAlert({
         type: "success",
-        message: `${isRefund ? "Refund" : "Payment"} ${data.payment.receiptNumber} recorded.`,
+        message: `${isRefund ? "Refund" : "Payment"} ${data.payment.receiptNumber} (${payMethod.replace(
+          /_/g,
+          " "
+        )}) recorded.`,
       });
-      loadAll();
     } catch (err) {
       setAlert({
         type: "error",
@@ -438,7 +441,7 @@ export default function BillingFinancePage() {
     }
     setAlert({
       type: "success",
-      message: `Created offsetting reversal ${data.reversal.receiptNumber}. History preserved.`,
+      message: `Created offsetting reversal ${data.reversal.receiptNumber}. Audit trail preserved.`,
     });
     loadAll();
   }
@@ -543,10 +546,6 @@ export default function BillingFinancePage() {
     }
   }
 
-  const invSubtotal = lineItems.reduce(
-    (s, it) => s + (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0),
-    0
-  );
   const expectedCashClosing = closingSummary
     ? Number(openingBalance || 0) +
       closingSummary.cashReceiptsEtb -
@@ -555,31 +554,80 @@ export default function BillingFinancePage() {
     : 0;
   const liveVariance = actualCounted !== "" ? Number(actualCounted) - expectedCashClosing : 0;
 
-  const filteredInvoices = invoices.filter((inv) => {
-    if (invStatusFilter && inv.status !== invStatusFilter) return false;
-    if (invSearch.trim()) {
-      const q = invSearch.toLowerCase();
-      return (
-        inv.invoiceNumber.toLowerCase().includes(q) ||
-        inv.patient.fullName.toLowerCase().includes(q) ||
-        inv.patient.patientCode.toLowerCase().includes(q)
-      );
-    }
-    return true;
-  });
+  const filteredRecords = useMemo(() => {
+    return invoices.filter((inv) => {
+      if (inv.status === "VOID") return false;
+      if (recStatusFilter && inv.status !== recStatusFilter) return false;
+      if (recMethodFilter && !inv.payments.some((p) => p.method === recMethodFilter)) return false;
+      if (recSearch.trim()) {
+        const q = recSearch.toLowerCase();
+        const matchesPatient =
+          inv.patient.fullName.toLowerCase().includes(q) ||
+          inv.patient.patientCode.toLowerCase().includes(q) ||
+          inv.patient.phone.toLowerCase().includes(q);
+        const matchesRef =
+          inv.invoiceNumber.toLowerCase().includes(q) ||
+          inv.payments.some(
+            (p) =>
+              p.receiptNumber.toLowerCase().includes(q) ||
+              (p.referenceNumber && p.referenceNumber.toLowerCase().includes(q))
+          );
+        const matchesItem = inv.items.some((it) => it.description.toLowerCase().includes(q));
+        return matchesPatient || matchesRef || matchesItem;
+      }
+      return true;
+    });
+  }, [invoices, recStatusFilter, recMethodFilter, recSearch]);
+
+  const filteredExpenses = useMemo(() => {
+    if (!expSearch.trim()) return expenses;
+    const q = expSearch.toLowerCase();
+    return expenses.filter(
+      (e) =>
+        e.expenseNumber.toLowerCase().includes(q) ||
+        e.description.toLowerCase().includes(q) ||
+        e.category.name.toLowerCase().includes(q) ||
+        (e.supplierOrRecipient && e.supplierOrRecipient.toLowerCase().includes(q))
+    );
+  }, [expenses, expSearch]);
+
+  function triggerReceiptDownload(inv: InvoiceRow, p: PaymentRow) {
+    downloadReceiptPdf({
+      clinicName: clinicSettings?.clinicName,
+      clinicPhone: clinicSettings?.phone,
+      clinicAddress: clinicSettings?.address,
+      receiptNumber: p.receiptNumber,
+      referenceRecordNumber: inv.invoiceNumber,
+      paidAt: p.paidAt,
+      method: p.method,
+      paymentReference: p.referenceNumber,
+      patientName: inv.patient.fullName,
+      patientCode: inv.patient.patientCode,
+      patientPhone: inv.patient.phone,
+      dentistName: inv.dentist?.fullName,
+      receivedByName: p.receivedBy?.fullName,
+      items: inv.items,
+      amountPaidEtb: p.amountEtb,
+      totalChargeEtb: inv.totalEtb,
+      remainingBalanceEtb: inv.balanceEtb,
+      isRefund: p.isRefund,
+      isReversal: p.isReversal,
+      footerText: clinicSettings?.receiptFooterText,
+    });
+  }
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Financial Management & Billing (ETB)"
-        subtitle="Invoicing, multi-method payments, refunds & reversals, expense tracking, daily cash closing, and financial audit trail."
+        title="Payments & Clinic Finances (ETB)"
+        subtitle="Fast one-step payment recording with payment method tracking, instant receipt printing, expenses, and daily cash closing."
         actions={
           <>
             <Button variant="secondary" onClick={() => setExpModalOpen(true)}>
-              <Plus className="h-3.5 w-3.5" /> Record Expense
+              <Plus className="h-4 w-4" /> Record Expense
             </Button>
-            <Button onClick={openNewInvoiceModal}>
-              <Plus className="h-3.5 w-3.5" /> New Invoice
+            <Button onClick={openQuickRecordModal}>
+              <CreditCard className="h-4 w-4" /> Record Payment
             </Button>
           </>
         }
@@ -593,22 +641,60 @@ export default function BillingFinancePage() {
         />
       )}
 
+      {/* Quick Summary Strip */}
+      {summary && (
+        <div className="no-print grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#64748B]">
+              Collected Today
+            </p>
+            <p className="mt-1 font-mono text-xl font-bold text-emerald-700">
+              {fmtEtb(summary.dailyCollectedEtb)}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#64748B]">
+              This Month Collected
+            </p>
+            <p className="mt-1 font-mono text-xl font-bold text-[#0A2540]">
+              {fmtEtb(summary.monthlyCollectedEtb)}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#64748B]">
+              Pending Balances
+            </p>
+            <p className="mt-1 font-mono text-xl font-bold text-amber-700">
+              {fmtEtb(summary.totalOutstandingEtb)}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-[#0A2540] bg-[#0A2540] p-4 text-white">
+            <p className="text-xs font-semibold uppercase tracking-wider text-blue-200">
+              Net Operating Cash
+            </p>
+            <p className="mt-1 font-mono text-xl font-bold">
+              {fmtEtb(summary.netOperatingIncomeEtb)}
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Navigation Tabs */}
       <div className="no-print flex flex-wrap gap-2 border-b border-[#E2E8F0] pb-3">
         {[
-          { key: "dashboard", label: "Financial Dashboard" },
-          { key: "invoices", label: `Invoices & Payments (${invoices.length})` },
+          { key: "records", label: `Payments & Receipts (${invoices.length})` },
+          { key: "dashboard", label: "Financial Summary" },
           { key: "expenses", label: `Expenses (${expenses.length})` },
           { key: "closing", label: "Daily Cash Closing" },
-          { key: "audit", label: "Financial Audit Log" },
+          { key: "audit", label: "Audit Trail" },
         ].map((t) => (
           <button
             key={t.key}
             type="button"
             onClick={() => setTab(t.key as typeof tab)}
-            className={`rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer transition-colors ${
+            className={`rounded-xl px-4 py-2 text-sm font-semibold cursor-pointer transition-colors ${
               tab === t.key
-                ? "bg-[#0B63CE] text-white"
+                ? "bg-[#0B63CE] text-white shadow-sm"
                 : "bg-white border border-[#E2E8F0] text-[#475569] hover:text-[#0A2540]"
             }`}
           >
@@ -617,77 +703,261 @@ export default function BillingFinancePage() {
         ))}
       </div>
 
-      {/* 1. FINANCIAL DASHBOARD */}
+      {/* 1. PAYMENTS & RECEIPTS (PRIMARY STREAMLINED WORKFLOW) */}
+      {tab === "records" && (
+        <div className="space-y-4">
+          <div className="no-print grid grid-cols-1 gap-3 rounded-2xl border border-[#E2E8F0] bg-white p-4 sm:grid-cols-12">
+            <div className="sm:col-span-6 flex items-center gap-2 rounded-xl border border-[#CBD5E1] bg-[#F7F9FC] px-3.5 py-2.5">
+              <Search className="h-4 w-4 text-[#475569]" />
+              <input
+                type="search"
+                placeholder="Search patient name, code, phone, service, or receipt #..."
+                value={recSearch}
+                onChange={(e) => setRecSearch(e.target.value)}
+                className="w-full bg-transparent text-sm focus:outline-none"
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <select
+                value={recMethodFilter}
+                onChange={(e) => setRecMethodFilter(e.target.value)}
+                className={inputClass}
+              >
+                <option value="">All Payment Methods</option>
+                {PAYMENT_METHODS.map((m) => (
+                  <option key={m.value} value={m.value}>
+                    Paid via {m.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="sm:col-span-3">
+              <select
+                value={recStatusFilter}
+                onChange={(e) => setRecStatusFilter(e.target.value)}
+                className={inputClass}
+              >
+                <option value="">All Payment Statuses</option>
+                <option value="PAID">Paid in Full</option>
+                <option value="PARTIAL">Partial Payment</option>
+                <option value="UNPAID">Balance Due</option>
+                <option value="REFUNDED">Refunded</option>
+              </select>
+            </div>
+          </div>
+
+          {filteredRecords.length === 0 ? (
+            <EmptyState
+              icon={<Receipt className="h-6 w-6" />}
+              title="No payment records match"
+              description="Click 'Record Payment' above to log a patient payment and print their receipt in one step."
+              action={
+                <Button onClick={openQuickRecordModal}>
+                  <Plus className="h-4 w-4" /> Record First Payment
+                </Button>
+              }
+            />
+          ) : (
+            <div className="space-y-3">
+              {filteredRecords.map((inv) => {
+                const latestPay = inv.payments.find((p) => !p.isReversal && !p.isRefund);
+                return (
+                  <div
+                    key={inv.id}
+                    className="rounded-2xl border border-[#E2E8F0] bg-white p-5 text-sm space-y-3 shadow-sm"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-base text-[#0A2540]">
+                            {inv.patient.fullName}
+                          </span>
+                          <Badge tone="blue">{inv.patient.patientCode}</Badge>
+                          <span className="text-xs font-mono text-[#64748B]">
+                            {inv.invoiceNumber}
+                          </span>
+                          {latestPay && (
+                            <Badge tone="navy">
+                              <CreditCard className="h-3 w-3" /> Paid via{" "}
+                              {latestPay.method.replace(/_/g, " ")}
+                            </Badge>
+                          )}
+                        </div>
+                        <p className="text-xs text-[#64748B]">
+                          {new Date(inv.issuedAt).toLocaleString()}
+                          {inv.dentist ? ` · Dentist: ${inv.dentist.fullName}` : ""}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge
+                          tone={
+                            inv.status === "PAID"
+                              ? "green"
+                              : inv.status === "PARTIAL"
+                              ? "blue"
+                              : inv.status === "REFUNDED"
+                              ? "neutral"
+                              : "red"
+                          }
+                        >
+                          {inv.status}
+                        </Badge>
+
+                        {latestPay && (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => setReceiptView({ invoice: inv, payment: latestPay })}
+                            >
+                              <Printer className="h-3.5 w-3.5" /> Print Receipt
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => triggerReceiptDownload(inv, latestPay)}
+                            >
+                              <Download className="h-3.5 w-3.5" /> PDF
+                            </Button>
+                          </>
+                        )}
+
+                        {inv.balanceEtb > 0 && (
+                          <Button
+                            size="sm"
+                            onClick={() => {
+                              setPayTarget(inv);
+                              setIsRefund(false);
+                              setPayAmount(inv.balanceEtb);
+                            }}
+                          >
+                            Collect Balance ({fmtEtb(inv.balanceEtb)})
+                          </Button>
+                        )}
+
+                        {inv.paidEtb > 0 && (
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            onClick={() => {
+                              setPayTarget(inv);
+                              setIsRefund(true);
+                              setPayAmount(inv.paidEtb);
+                            }}
+                          >
+                            Refund
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2 text-xs text-[#475569]">
+                      {inv.items.map((it) => (
+                        <span key={it.id} className="rounded-lg bg-[#F7F9FC] border border-[#E2E8F0] px-3 py-1">
+                          {it.description} × {it.quantity} —{" "}
+                          <strong className="font-mono text-[#0A2540]">
+                            {fmtEtb(it.lineTotal)}
+                          </strong>
+                        </span>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[#F1F5F9] pt-2.5 text-xs">
+                      <div className="flex flex-wrap gap-5 font-mono text-[#475569]">
+                        <span>Charge: {fmtEtb(inv.totalEtb)}</span>
+                        <span className="font-semibold text-emerald-700">
+                          Paid: {fmtEtb(inv.paidEtb)}
+                        </span>
+                        {inv.balanceEtb > 0 && (
+                          <span className="font-bold text-amber-700">
+                            Balance Due: {fmtEtb(inv.balanceEtb)}
+                          </span>
+                        )}
+                      </div>
+
+                      {inv.payments.length > 0 && (
+                        <div className="flex flex-wrap gap-2">
+                          {inv.payments.map((p) => (
+                            <div
+                              key={p.id}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-[#F7F9FC] px-2.5 py-1 text-xs"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => setReceiptView({ invoice: inv, payment: p })}
+                                className="inline-flex items-center gap-1 font-medium text-[#0A2540] hover:text-[#0B63CE] cursor-pointer"
+                              >
+                                <Printer className="h-3 w-3 text-[#0B63CE]" />
+                                {p.receiptNumber} · {fmtEtb(p.amountEtb)} ({p.method.replace(/_/g, " ")})
+                                {p.referenceNumber ? ` · #${p.referenceNumber}` : ""}
+                              </button>
+                              {!p.isReversal && !p.isReversed && (
+                                <button
+                                  type="button"
+                                  onClick={() => reversePayment(p.id)}
+                                  title="Reverse this payment"
+                                  className="ml-1 rounded px-1.5 py-0.5 text-[11px] text-[#D9232E] hover:bg-red-50 cursor-pointer"
+                                >
+                                  <RotateCcw className="h-3 w-3 inline" /> Reverse
+                                </button>
+                              )}
+                              {p.isReversed && (
+                                <span className="text-[11px] text-slate-400">(Reversed)</span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 2. FINANCIAL SUMMARY */}
       {tab === "dashboard" && summary && (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 text-sm">
             <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5">
-              <p className="text-xs text-[#475569]">Total Invoiced (Billed)</p>
-              <p className="mt-1.5 text-xl font-bold text-[#0A2540]">
+              <p className="text-xs font-semibold text-[#475569]">Total Charges Recorded</p>
+              <p className="mt-1.5 font-mono text-xl font-bold text-[#0A2540]">
                 {fmtEtb(summary.totalInvoicedEtb)}
               </p>
-              <p className="mt-1 text-[11px] text-[#64748B]">Excludes drafts & voided</p>
             </div>
             <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5">
-              <p className="text-xs text-[#475569]">Net Payments Received</p>
-              <p className="mt-1.5 text-xl font-bold text-emerald-700">
+              <p className="text-xs font-semibold text-[#475569]">Net Payments Collected</p>
+              <p className="mt-1.5 font-mono text-xl font-bold text-emerald-700">
                 {fmtEtb(summary.totalPaymentsReceivedEtb)}
               </p>
-              <p className="mt-1 text-[11px] text-[#64748B]">
+              <p className="mt-1 text-xs text-[#64748B]">
                 Refunds/reversals: {fmtEtb(summary.totalRefundsEtb)}
               </p>
             </div>
             <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5">
-              <p className="text-xs text-[#475569]">Outstanding Balances</p>
-              <p className="mt-1.5 text-xl font-bold text-amber-700">
-                {fmtEtb(summary.totalOutstandingEtb)}
-              </p>
-              <p className="mt-1 text-[11px] text-[#64748B]">Receivable from patients</p>
-            </div>
-            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5">
-              <p className="text-xs text-[#475569]">Approved Expenses</p>
-              <p className="mt-1.5 text-xl font-bold text-[#D9232E]">
+              <p className="text-xs font-semibold text-[#475569]">Approved Expenses</p>
+              <p className="mt-1.5 font-mono text-xl font-bold text-[#D9232E]">
                 {fmtEtb(summary.totalExpensesEtb)}
               </p>
-              <p className="mt-1 text-[11px] text-[#64748B]">Clinic operating outlays</p>
             </div>
-            <div className="rounded-2xl border border-[#0A2540] bg-[#0A2540] p-5 text-white">
-              <p className="text-xs text-blue-200">Net Operating Cash</p>
-              <p className="mt-1.5 text-xl font-bold">
-                {fmtEtb(summary.netOperatingIncomeEtb)}
-              </p>
-              <p className="mt-1 text-[11px] text-slate-300">Collected minus expenses</p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4 text-xs">
-              <span className="text-[#475569]">Today&apos;s Collected Cash/Digital</span>
-              <p className="mt-1 font-mono text-lg font-bold text-[#0A2540]">
-                {fmtEtb(summary.dailyCollectedEtb)}
-              </p>
-            </div>
-            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4 text-xs">
-              <span className="text-[#475569]">This Month Collected</span>
-              <p className="mt-1 font-mono text-lg font-bold text-[#0A2540]">
-                {fmtEtb(summary.monthlyCollectedEtb)}
-              </p>
-            </div>
-            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4 text-xs">
-              <span className="text-[#475569]">Year-to-Date Collected</span>
-              <p className="mt-1 font-mono text-lg font-bold text-[#0A2540]">
+            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5">
+              <p className="text-xs font-semibold text-[#475569]">Year-to-Date Collected</p>
+              <p className="mt-1.5 font-mono text-xl font-bold text-[#0B63CE]">
                 {fmtEtb(summary.yearlyCollectedEtb)}
               </p>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3 text-xs">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3 text-sm">
             <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 space-y-3">
               <div className="flex items-center gap-2 font-bold text-[#0A2540]">
-                <Wallet className="h-4 w-4 text-[#0B63CE]" /> Payment Method Breakdown
+                <Wallet className="h-4 w-4 text-[#0B63CE]" /> Payments by Method
               </div>
               {summary.paymentMethodBreakdown.map((m) => (
-                <div key={m.name} className="flex justify-between border-b border-[#F1F5F9] py-1.5">
+                <div key={m.name} className="flex justify-between border-b border-[#F1F5F9] py-2">
                   <span>{m.name.replace(/_/g, " ")}</span>
                   <span className="font-mono font-semibold">{fmtEtb(m.amountEtb)}</span>
                 </div>
@@ -696,10 +966,10 @@ export default function BillingFinancePage() {
 
             <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 space-y-3">
               <div className="flex items-center gap-2 font-bold text-[#0A2540]">
-                <TrendingUp className="h-4 w-4 text-[#0B63CE]" /> Billed Revenue by Dentist
+                <TrendingUp className="h-4 w-4 text-[#0B63CE]" /> Collections by Dentist
               </div>
               {summary.revenueByDentist.map((d) => (
-                <div key={d.name} className="flex justify-between border-b border-[#F1F5F9] py-1.5">
+                <div key={d.name} className="flex justify-between border-b border-[#F1F5F9] py-2">
                   <span>{d.name}</span>
                   <span className="font-mono font-semibold">{fmtEtb(d.amountEtb)}</span>
                 </div>
@@ -708,10 +978,10 @@ export default function BillingFinancePage() {
 
             <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 space-y-3">
               <div className="flex items-center gap-2 font-bold text-[#0A2540]">
-                <FileText className="h-4 w-4 text-[#0B63CE]" /> Top Billed Services
+                <FileText className="h-4 w-4 text-[#0B63CE]" /> Top Treatments
               </div>
               {summary.revenueByService.map((s) => (
-                <div key={s.name} className="flex justify-between border-b border-[#F1F5F9] py-1.5">
+                <div key={s.name} className="flex justify-between border-b border-[#F1F5F9] py-2">
                   <span className="truncate pr-2">{s.name}</span>
                   <span className="font-mono font-semibold shrink-0">{fmtEtb(s.amountEtb)}</span>
                 </div>
@@ -721,214 +991,21 @@ export default function BillingFinancePage() {
         </div>
       )}
 
-      {/* 2. INVOICES & PAYMENTS */}
-      {tab === "invoices" && (
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 gap-3 rounded-2xl border border-[#E2E8F0] bg-white p-4 sm:grid-cols-3">
-            <div className="sm:col-span-2 flex items-center gap-2 rounded-xl border border-[#CBD5E1] bg-[#F7F9FC] px-3 py-2">
-              <Search className="h-4 w-4 text-[#475569]" />
-              <input
-                type="search"
-                placeholder="Search invoice #, patient name, or code..."
-                value={invSearch}
-                onChange={(e) => setInvSearch(e.target.value)}
-                className="w-full bg-transparent text-xs focus:outline-none"
-              />
-            </div>
-            <select
-              value={invStatusFilter}
-              onChange={(e) => setInvStatusFilter(e.target.value)}
-              className={inputClass}
-            >
-              <option value="">All Invoice Statuses</option>
-              {["DRAFT", "UNPAID", "PARTIAL", "PAID", "REFUNDED", "VOID"].map((st) => (
-                <option key={st} value={st}>
-                  {st}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {filteredInvoices.length === 0 ? (
-            <EmptyState
-              icon={<Receipt className="h-5 w-5" />}
-              title="No invoices found"
-              description="Create a new itemized invoice for a patient to begin billing."
-            />
-          ) : (
-            <div className="space-y-3">
-              {filteredInvoices.map((inv) => (
-                <div
-                  key={inv.id}
-                  className="rounded-2xl border border-[#E2E8F0] bg-white p-5 text-xs space-y-3"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <span className="font-mono font-bold text-[#0B63CE]">
-                        {inv.invoiceNumber}
-                      </span>{" "}
-                      · <span className="font-semibold text-[#0A2540]">{inv.patient.fullName}</span>{" "}
-                      ({inv.patient.patientCode})
-                      {inv.dentist && (
-                        <span className="ml-2 text-[#475569]">· {inv.dentist.fullName}</span>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge
-                        tone={
-                          inv.status === "PAID"
-                            ? "green"
-                            : inv.status === "PARTIAL"
-                            ? "blue"
-                            : inv.status === "DRAFT"
-                            ? "amber"
-                            : inv.status === "VOID"
-                            ? "neutral"
-                            : "red"
-                        }
-                      >
-                        {inv.status}
-                      </Badge>
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() =>
-                          downloadInvoicePdf({
-                            clinicName: clinicSettings?.clinicName,
-                            clinicPhone: clinicSettings?.phone,
-                            clinicAddress: clinicSettings?.address,
-                            invoiceNumber: inv.invoiceNumber,
-                            status: inv.status,
-                            issuedAt: inv.issuedAt,
-                            patientName: inv.patient.fullName,
-                            patientCode: inv.patient.patientCode,
-                            patientPhone: inv.patient.phone,
-                            dentistName: inv.dentist?.fullName,
-                            items: inv.items,
-                            subtotalEtb: inv.subtotalEtb,
-                            discountEtb: inv.discountEtb,
-                            taxEtb: inv.taxEtb,
-                            totalEtb: inv.totalEtb,
-                            paidEtb: inv.paidEtb,
-                            balanceEtb: inv.balanceEtb,
-                            footerText: clinicSettings?.receiptFooterText,
-                          })
-                        }
-                      >
-                        <Download className="h-3 w-3" /> PDF
-                      </Button>
-
-                      {inv.status === "DRAFT" && (
-                        <>
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => openEditDraft(inv)}
-                          >
-                            <Edit3 className="h-3 w-3" /> Edit Draft
-                          </Button>
-                          <Button size="sm" onClick={() => finalizeDraft(inv.id)}>
-                            Finalize Invoice
-                          </Button>
-                        </>
-                      )}
-
-                      {inv.status !== "DRAFT" && inv.status !== "VOID" && inv.balanceEtb > 0 && (
-                        <Button
-                          size="sm"
-                          onClick={() => {
-                            setPayInvoice(inv);
-                            setIsRefund(false);
-                            setPayAmount(inv.balanceEtb);
-                          }}
-                        >
-                          Record Payment
-                        </Button>
-                      )}
-
-                      {inv.status !== "VOID" && inv.paidEtb > 0 && (
-                        <Button
-                          size="sm"
-                          variant="danger"
-                          onClick={() => {
-                            setPayInvoice(inv);
-                            setIsRefund(true);
-                            setPayAmount(inv.paidEtb);
-                          }}
-                        >
-                          Refund
-                        </Button>
-                      )}
-
-                      {inv.status !== "VOID" && inv.paidEtb === 0 && (
-                        <Button size="sm" variant="ghost" onClick={() => voidInvoice(inv.id)}>
-                          Void
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap gap-4 text-[11px] text-[#475569]">
-                    {inv.items.map((it) => (
-                      <span key={it.id} className="rounded-lg bg-[#F7F9FC] px-2.5 py-1">
-                        {it.description} × {it.quantity} ={" "}
-                        <strong className="font-mono">{fmtEtb(it.lineTotal)}</strong>
-                      </span>
-                    ))}
-                  </div>
-
-                  <div className="flex flex-wrap gap-6 font-mono text-[11px] text-[#475569]">
-                    <span>Total: {fmtEtb(inv.totalEtb)}</span>
-                    <span>Paid: {fmtEtb(inv.paidEtb)}</span>
-                    <span className="font-bold text-[#0A2540]">
-                      Balance: {fmtEtb(inv.balanceEtb)}
-                    </span>
-                  </div>
-
-                  {inv.payments.length > 0 && (
-                    <div className="border-t border-[#F1F5F9] pt-2.5 flex flex-wrap gap-2">
-                      {inv.payments.map((p) => (
-                        <div
-                          key={p.id}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-[#F7F9FC] px-2.5 py-1 text-[11px]"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => setReceiptView({ invoice: inv, payment: p })}
-                            className="inline-flex items-center gap-1 font-medium text-[#0A2540] hover:text-[#0B63CE] cursor-pointer"
-                          >
-                            <Printer className="h-3 w-3 text-[#0B63CE]" />
-                            {p.receiptNumber} ({p.isReversal ? "REV" : p.isRefund ? "REF" : "PAY"}{" "}
-                            {fmtEtb(p.amountEtb)} · {p.method})
-                          </button>
-                          {!p.isReversal && !p.isReversed && (
-                            <button
-                              type="button"
-                              onClick={() => reversePayment(p.id)}
-                              title="Reverse this transaction (creates offsetting entry)"
-                              className="ml-1 rounded px-1.5 py-0.5 text-[10px] text-[#D9232E] hover:bg-red-50 cursor-pointer"
-                            >
-                              <RotateCcw className="h-3 w-3 inline" /> Reverse
-                            </button>
-                          )}
-                          {p.isReversed && (
-                            <span className="text-[10px] text-slate-400">(Reversed)</span>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
       {/* 3. EXPENSES */}
       {tab === "expenses" && (
         <div className="space-y-4">
-          {expenses.length === 0 ? (
+          <div className="flex items-center gap-2 rounded-2xl border border-[#E2E8F0] bg-white px-4 py-2.5">
+            <Search className="h-4 w-4 text-[#475569]" />
+            <input
+              type="search"
+              placeholder="Search expense #, description, category, or supplier..."
+              value={expSearch}
+              onChange={(e) => setExpSearch(e.target.value)}
+              className="w-full bg-transparent text-sm focus:outline-none"
+            />
+          </div>
+
+          {filteredExpenses.length === 0 ? (
             <EmptyState
               icon={<Wallet className="h-5 w-5" />}
               title="No expenses recorded"
@@ -938,12 +1015,13 @@ export default function BillingFinancePage() {
           ) : (
             <div className="rounded-2xl border border-[#E2E8F0] bg-white overflow-hidden">
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
+                <table className="w-full text-left text-sm">
                   <thead className="bg-[#F7F9FC] text-[#475569] border-b border-[#E2E8F0]">
                     <tr>
                       <th className="px-4 py-3 font-semibold">Expense #</th>
                       <th className="px-4 py-3 font-semibold">Date</th>
                       <th className="px-4 py-3 font-semibold">Category & Description</th>
+                      <th className="px-4 py-3 font-semibold">Method</th>
                       <th className="px-4 py-3 font-semibold">Supplier</th>
                       <th className="px-4 py-3 font-semibold">Amount</th>
                       <th className="px-4 py-3 font-semibold">Status</th>
@@ -951,61 +1029,60 @@ export default function BillingFinancePage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#F1F5F9]">
-                    {expenses.map((ex) => (
-                      <tr key={ex.id} className="hover:bg-[#F7F9FC]">
-                        <td className="px-4 py-3 font-mono font-bold text-[#0A2540]">
-                          {ex.expenseNumber}
+                    {filteredExpenses.map((e) => (
+                      <tr key={e.id} className="hover:bg-[#F7F9FC]">
+                        <td className="px-4 py-3 font-mono font-bold text-[#0B63CE]">
+                          {e.expenseNumber}
                         </td>
-                        <td className="px-4 py-3 font-mono">
-                          {new Date(ex.expenseDate).toLocaleDateString()}
+                        <td className="px-4 py-3 font-mono text-xs">
+                          {new Date(e.expenseDate).toLocaleDateString()}
                         </td>
                         <td className="px-4 py-3">
-                          <Badge tone="blue">{ex.category.name}</Badge>
-                          <p className="mt-1 text-[#0A2540]">{ex.description}</p>
+                          <span className="font-semibold text-[#0A2540]">{e.description}</span>
+                          <p className="text-xs text-[#64748B]">{e.category.name}</p>
                         </td>
-                        <td className="px-4 py-3 text-[#475569]">
-                          {ex.supplierOrRecipient || "—"}
-                        </td>
-                        <td className="px-4 py-3 font-mono font-bold text-[#D9232E]">
-                          {fmtEtb(ex.amountEtb)}
-                          <p className="text-[10px] font-normal text-[#64748B]">{ex.method}</p>
+                        <td className="px-4 py-3 text-xs">{e.method.replace(/_/g, " ")}</td>
+                        <td className="px-4 py-3">{e.supplierOrRecipient || "—"}</td>
+                        <td className="px-4 py-3 font-mono font-semibold text-[#D9232E]">
+                          {fmtEtb(e.amountEtb)}
                         </td>
                         <td className="px-4 py-3">
                           <Badge
                             tone={
-                              ex.status === "APPROVED"
+                              e.status === "APPROVED"
                                 ? "green"
-                                : ex.status === "REJECTED"
+                                : e.status === "REJECTED"
                                 ? "red"
                                 : "amber"
                             }
                           >
-                            {ex.status}
+                            {e.status}
                           </Badge>
                         </td>
                         <td className="px-4 py-3 text-right space-x-1.5">
-                          {ex.attachmentKey && (
+                          {e.attachmentKey && (
                             <a
-                              href={`/api/app/expenses/${ex.id}/file`}
+                              href={`/api/app/expenses/${e.id}/file`}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 rounded-lg border border-[#CBD5E1] px-2.5 py-1 text-[11px] font-semibold text-[#0B63CE]"
+                              className="inline-flex rounded-lg border border-[#E2E8F0] px-2.5 py-1 text-xs font-semibold text-[#0B63CE] hover:bg-[#EAF2FD]"
                             >
                               Receipt
                             </a>
                           )}
-                          {ex.status === "PENDING" && (
+                          {e.status === "PENDING" && (
                             <>
                               <Button
                                 size="sm"
-                                onClick={() => updateExpenseStatus(ex.id, "APPROVED")}
+                                variant="secondary"
+                                onClick={() => updateExpenseStatus(e.id, "APPROVED")}
                               >
                                 Approve
                               </Button>
                               <Button
                                 size="sm"
                                 variant="danger"
-                                onClick={() => updateExpenseStatus(ex.id, "REJECTED")}
+                                onClick={() => updateExpenseStatus(e.id, "REJECTED")}
                               >
                                 Reject
                               </Button>
@@ -1024,16 +1101,12 @@ export default function BillingFinancePage() {
 
       {/* 4. DAILY CASH CLOSING */}
       {tab === "closing" && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 text-xs">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <form
             onSubmit={submitCashClosing}
-            className="lg:col-span-5 rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-4"
+            className="lg:col-span-5 rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-4 text-sm"
           >
-            <div className="flex items-center gap-2 border-b border-[#E2E8F0] pb-3">
-              <Lock className="h-4 w-4 text-[#0B63CE]" />
-              <h2 className="text-base font-bold text-[#0A2540]">Perform Daily Cash Closing</h2>
-            </div>
-
+            <h2 className="text-lg font-bold text-[#0A2540]">Daily Cash Reconciliation</h2>
             <div>
               <label className={labelClass}>Closing Date</label>
               <input
@@ -1047,72 +1120,70 @@ export default function BillingFinancePage() {
               />
             </div>
 
-            <div>
-              <label className={labelClass}>Opening Cash Drawer Balance (ETB)</label>
-              <input
-                type="number"
-                min={0}
-                step="0.01"
-                required
-                value={openingBalance}
-                onChange={(e) => setOpeningBalance(e.target.value)}
-                className={inputClass}
-              />
-            </div>
-
             {closingSummary && (
-              <div className="rounded-xl border border-[#E2E8F0] bg-[#F7F9FC] p-4 space-y-1.5">
+              <div className="rounded-xl bg-[#F7F9FC] border border-[#E2E8F0] p-4 space-y-2 text-xs">
                 <div className="flex justify-between">
-                  <span>Recorded Cash Receipts (+):</span>
-                  <span className="font-mono font-semibold text-emerald-700">
-                    {fmtEtb(closingSummary.cashReceiptsEtb)}
-                  </span>
+                  <span>Opening Float:</span>
+                  <strong className="font-mono">{fmtEtb(Number(openingBalance || 0))}</strong>
                 </div>
-                <div className="flex justify-between">
-                  <span>Recorded Cash Refunds (-):</span>
-                  <span className="font-mono font-semibold text-[#D9232E]">
-                    {fmtEtb(closingSummary.cashRefundsEtb)}
-                  </span>
+                <div className="flex justify-between text-emerald-700">
+                  <span>+ Cash Receipts ({closingDate}):</span>
+                  <strong className="font-mono">{fmtEtb(closingSummary.cashReceiptsEtb)}</strong>
                 </div>
-                <div className="flex justify-between">
-                  <span>Approved Cash Expenses (-):</span>
-                  <span className="font-mono font-semibold text-[#D9232E]">
-                    {fmtEtb(closingSummary.cashExpensesEtb)}
-                  </span>
+                <div className="flex justify-between text-[#D9232E]">
+                  <span>− Cash Refunds / Reversals:</span>
+                  <strong className="font-mono">{fmtEtb(closingSummary.cashRefundsEtb)}</strong>
                 </div>
-                <div className="flex justify-between border-t border-[#E2E8F0] pt-2 font-bold text-[#0A2540]">
-                  <span>Expected Closing Balance:</span>
+                <div className="flex justify-between text-[#D9232E]">
+                  <span>− Approved Cash Expenses:</span>
+                  <strong className="font-mono">{fmtEtb(closingSummary.cashExpensesEtb)}</strong>
+                </div>
+                <div className="flex justify-between border-t border-[#CBD5E1] pt-2 text-sm font-bold text-[#0A2540]">
+                  <span>Expected Drawer Balance:</span>
                   <span className="font-mono">{fmtEtb(expectedCashClosing)}</span>
                 </div>
               </div>
             )}
 
-            <div>
-              <label className={labelClass}>Actual Counted Cash (ETB) *</label>
-              <input
-                type="number"
-                min={0}
-                step="0.01"
-                required
-                value={actualCounted}
-                onChange={(e) => setActualCounted(e.target.value)}
-                placeholder="Enter physical cash counted"
-                className={inputClass}
-              />
-              {actualCounted !== "" && (
-                <p
-                  className={`mt-1 font-mono font-semibold ${
-                    liveVariance === 0
-                      ? "text-emerald-700"
-                      : liveVariance > 0
-                      ? "text-[#0B63CE]"
-                      : "text-[#D9232E]"
-                  }`}
-                >
-                  Difference / Variance: {fmtEtb(liveVariance)}
-                </p>
-              )}
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className={labelClass}>Opening Balance (ETB)</label>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  required
+                  value={openingBalance}
+                  onChange={(e) => setOpeningBalance(e.target.value)}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Actual Counted Cash *</label>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  required
+                  value={actualCounted}
+                  onChange={(e) => setActualCounted(e.target.value)}
+                  className={inputClass}
+                />
+              </div>
             </div>
+
+            {actualCounted !== "" && (
+              <div
+                className={`rounded-xl px-4 py-2.5 text-sm font-bold flex justify-between ${
+                  Math.abs(liveVariance) < 0.01
+                    ? "bg-emerald-50 text-emerald-800"
+                    : "bg-amber-50 text-amber-900"
+                }`}
+              >
+                <span>Variance:</span>
+                <span className="font-mono">{fmtEtb(liveVariance)}</span>
+              </div>
+            )}
 
             <div>
               <label className={labelClass}>Closing Notes</label>
@@ -1120,41 +1191,39 @@ export default function BillingFinancePage() {
                 rows={2}
                 value={closingNotes}
                 onChange={(e) => setClosingNotes(e.target.value)}
-                placeholder="Explain any overage/shortage or bank deposit notes"
+                placeholder="Note any cash discrepancy or bank deposit slip #"
                 className={inputClass}
               />
             </div>
 
             <Button type="submit" loading={savingClosing} className="w-full">
-              <CheckCircle2 className="h-3.5 w-3.5" /> Submit Cash Closing Record
+              Submit Daily Cash Closing
             </Button>
           </form>
 
-          <div className="lg:col-span-7 rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-3">
-            <h2 className="text-base font-bold text-[#0A2540]">Historical Cash Closings</h2>
+          <div className="lg:col-span-7 rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-4">
+            <h2 className="text-lg font-bold text-[#0A2540]">Previous Cash Closings</h2>
             {closings.length === 0 ? (
-              <p className="py-8 text-center text-[#475569]">No cash closings recorded yet.</p>
+              <p className="text-sm text-[#475569]">No cash closings recorded yet.</p>
             ) : (
-              <div className="divide-y divide-[#F1F5F9]">
+              <div className="divide-y divide-[#F1F5F9] text-sm">
                 {closings.map((c) => (
-                  <div key={c.id} className="py-3 space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono font-bold text-[#0B63CE]">
+                  <div key={c.id} className="py-3 flex flex-wrap justify-between gap-2">
+                    <div>
+                      <p className="font-bold text-[#0A2540]">
                         {c.closingNumber} · {c.closingDate}
-                      </span>
-                      <Badge tone={c.varianceEtb === 0 ? "green" : "amber"}>
-                        Variance: {fmtEtb(c.varianceEtb)}
-                      </Badge>
+                      </p>
+                      <p className="text-xs text-[#475569]">
+                        Closed by {c.closedBy.fullName}
+                        {c.notes ? ` · ${c.notes}` : ""}
+                      </p>
                     </div>
-                    <p className="text-[#475569]">
-                      Opening: {fmtEtb(c.openingBalanceEtb)} · Expected:{" "}
-                      {fmtEtb(c.expectedClosingEtb)} · Counted:{" "}
-                      <strong>{fmtEtb(c.actualCountedEtb)}</strong>
-                    </p>
-                    <p className="text-[11px] text-[#64748B]">
-                      Closed by {c.closedBy.fullName} on {new Date(c.closedAt).toLocaleString()}
-                      {c.notes ? ` · ${c.notes}` : ""}
-                    </p>
+                    <div className="text-right font-mono text-xs">
+                      <p>Expected: {fmtEtb(c.expectedClosingEtb)}</p>
+                      <p className="font-bold text-[#0A2540]">
+                        Counted: {fmtEtb(c.actualCountedEtb)} (Var: {fmtEtb(c.varianceEtb)})
+                      </p>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -1163,11 +1232,11 @@ export default function BillingFinancePage() {
         </div>
       )}
 
-      {/* 5. FINANCIAL AUDIT LOG */}
+      {/* 5. AUDIT TRAIL */}
       {tab === "audit" && (
         <div className="rounded-2xl border border-[#E2E8F0] bg-white overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-left text-sm">
               <thead className="bg-[#F7F9FC] text-[#475569] border-b border-[#E2E8F0]">
                 <tr>
                   <th className="px-4 py-3 font-semibold">Timestamp</th>
@@ -1181,21 +1250,23 @@ export default function BillingFinancePage() {
               <tbody className="divide-y divide-[#F1F5F9]">
                 {finLogs.map((l) => (
                   <tr key={l.id}>
-                    <td className="px-4 py-2.5 font-mono text-[11px] text-[#475569]">
+                    <td className="px-4 py-3 font-mono text-xs text-[#475569]">
                       {new Date(l.createdAt).toLocaleString()}
                     </td>
-                    <td className="px-4 py-2.5">
+                    <td className="px-4 py-3">
                       <span className="font-semibold text-[#0A2540]">{l.actorName}</span>
-                      <span className="ml-1 text-[10px] text-[#64748B]">({l.actorRole})</span>
+                      <span className="ml-1 text-xs text-[#64748B]">({l.actorRole})</span>
                     </td>
-                    <td className="px-4 py-2.5">
+                    <td className="px-4 py-3">
                       <Badge tone="blue">{l.action}</Badge>
                     </td>
-                    <td className="px-4 py-2.5 font-mono">{l.referenceNumber || l.entityId}</td>
-                    <td className="px-4 py-2.5 font-mono font-semibold">
+                    <td className="px-4 py-3 font-mono text-xs">
+                      {l.referenceNumber || l.entityId}
+                    </td>
+                    <td className="px-4 py-3 font-mono font-semibold">
                       {l.amountEtb !== null ? fmtEtb(l.amountEtb) : "—"}
                     </td>
-                    <td className="px-4 py-2.5 font-mono text-[10px] text-[#475569] max-w-xs truncate">
+                    <td className="px-4 py-3 font-mono text-xs text-[#475569] max-w-xs truncate">
                       {l.previousValue ? `From ${l.previousValue} → ` : ""}
                       {l.newValue || "—"}
                     </td>
@@ -1207,52 +1278,40 @@ export default function BillingFinancePage() {
         </div>
       )}
 
-      {/* Multi-Line Invoice Builder Modal */}
+      {/* FAST 1-STEP RECORD PAYMENT & PRINT RECEIPT MODAL */}
       <Modal
-        open={invModalOpen}
-        onClose={() => setInvModalOpen(false)}
-        title={editingDraftId ? "Edit Draft Invoice" : "Create Itemized Invoice (ETB)"}
+        open={recordModalOpen}
+        onClose={() => setRecordModalOpen(false)}
+        title="Record Payment & Print Receipt (ETB)"
         maxWidth="max-w-3xl"
       >
-        <div className="space-y-4 text-xs">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <form onSubmit={(e) => submitQuickRecord(e, true)} className="space-y-5 text-sm">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className={labelClass}>Patient *</label>
-              <select
-                required
-                disabled={Boolean(editingDraftId)}
+              <SearchableSelect
                 value={patientId}
-                onChange={(e) => setPatientId(e.target.value)}
-                className={inputClass}
-              >
-                <option value="">Select Patient...</option>
-                {patients.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.patientCode} — {p.fullName}
-                  </option>
-                ))}
-              </select>
+                onChange={setPatientId}
+                options={patientOptions}
+                placeholder="Select patient..."
+                searchPlaceholder="Search name, code, or phone..."
+              />
             </div>
             <div>
-              <label className={labelClass}>Treating Dentist (for revenue attribution)</label>
-              <select
-                value={invDentistId}
-                onChange={(e) => setInvDentistId(e.target.value)}
-                className={inputClass}
-              >
-                <option value="">Unassigned / General</option>
-                {dentists.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.fullName}
-                  </option>
-                ))}
-              </select>
+              <label className={labelClass}>Treating Dentist (Optional)</label>
+              <SearchableSelect
+                value={dentistId}
+                onChange={setDentistId}
+                options={dentistOptions}
+                emptyOptionLabel="Unassigned / General Clinic"
+                searchPlaceholder="Search dentist..."
+              />
             </div>
           </div>
 
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="font-bold text-[#0A2540]">Line Items</span>
+              <span className="font-bold text-[#0A2540]">Treatments / Services Rendered</span>
               <Button
                 type="button"
                 size="sm"
@@ -1264,18 +1323,18 @@ export default function BillingFinancePage() {
                   ])
                 }
               >
-                <Plus className="h-3 w-3" /> Add Line Item
+                <Plus className="h-3.5 w-3.5" /> Add Service
               </Button>
             </div>
 
             {lineItems.map((it, idx) => (
               <div
                 key={idx}
-                className="grid grid-cols-1 gap-2 rounded-xl border border-[#E2E8F0] bg-[#F7F9FC] p-3 sm:grid-cols-12 items-end"
+                className="grid grid-cols-1 gap-2.5 rounded-xl border border-[#E2E8F0] bg-[#F7F9FC] p-3 sm:grid-cols-12 items-end"
               >
-                <div className="sm:col-span-4">
-                  <label className="block text-[10px] font-semibold text-[#475569] mb-1">
-                    Catalogue Service
+                <div className="sm:col-span-5">
+                  <label className="block text-xs font-semibold text-[#475569] mb-1">
+                    Select Clinic Service
                   </label>
                   <select
                     value={it.serviceId}
@@ -1296,7 +1355,7 @@ export default function BillingFinancePage() {
                     }}
                     className={inputClass}
                   >
-                    <option value="">Custom Item...</option>
+                    <option value="">Custom Procedure...</option>
                     {services.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.nameEn} ({fmtEtb(s.defaultPriceEtb)})
@@ -1305,7 +1364,7 @@ export default function BillingFinancePage() {
                   </select>
                 </div>
                 <div className="sm:col-span-3">
-                  <label className="block text-[10px] font-semibold text-[#475569] mb-1">
+                  <label className="block text-xs font-semibold text-[#475569] mb-1">
                     Description *
                   </label>
                   <input
@@ -1321,25 +1380,7 @@ export default function BillingFinancePage() {
                   />
                 </div>
                 <div className="sm:col-span-1">
-                  <label className="block text-[10px] font-semibold text-[#475569] mb-1">
-                    Tooth
-                  </label>
-                  <input
-                    type="text"
-                    value={it.toothRef}
-                    placeholder="36"
-                    onChange={(e) =>
-                      setLineItems((prev) =>
-                        prev.map((r, i) => (i === idx ? { ...r, toothRef: e.target.value } : r))
-                      )
-                    }
-                    className={inputClass}
-                  />
-                </div>
-                <div className="sm:col-span-1">
-                  <label className="block text-[10px] font-semibold text-[#475569] mb-1">
-                    Qty
-                  </label>
+                  <label className="block text-xs font-semibold text-[#475569] mb-1">Qty</label>
                   <input
                     type="number"
                     min={1}
@@ -1355,7 +1396,7 @@ export default function BillingFinancePage() {
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="block text-[10px] font-semibold text-[#475569] mb-1">
+                  <label className="block text-xs font-semibold text-[#475569] mb-1">
                     Price (ETB)
                   </label>
                   <input
@@ -1379,11 +1420,9 @@ export default function BillingFinancePage() {
                       type="button"
                       size="sm"
                       variant="ghost"
-                      onClick={() =>
-                        setLineItems((prev) => prev.filter((_, i) => i !== idx))
-                      }
+                      onClick={() => setLineItems((prev) => prev.filter((_, i) => i !== idx))}
                     >
-                      <Trash2 className="h-3.5 w-3.5 text-[#D9232E]" />
+                      <Trash2 className="h-4 w-4 text-[#D9232E]" />
                     </Button>
                   )}
                 </div>
@@ -1404,7 +1443,7 @@ export default function BillingFinancePage() {
               />
             </div>
             <div className="sm:col-span-2">
-              <label className={labelClass}>Discount Reason</label>
+              <label className={labelClass}>Discount Reason (Optional)</label>
               <input
                 type="text"
                 value={discountReason}
@@ -1414,87 +1453,155 @@ export default function BillingFinancePage() {
             </div>
           </div>
 
-          {!editingDraftId && clinicSettings && clinicSettings.taxRatePercent > 0 && (
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={applyTax}
-                onChange={(e) => setApplyTax(e.target.checked)}
-              />
-              <span>
-                Apply clinic tax ({clinicSettings.taxLabel || "Tax"}{" "}
-                {clinicSettings.taxRatePercent}%)
-              </span>
-            </label>
-          )}
+          {/* Payment Method ("By Which They Pay") & Timing */}
+          <div className="rounded-2xl border border-[#CBD5E1] bg-[#F7F9FC] p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold text-[#0A2540]">How Is the Patient Paying? *</span>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { key: "FULL", label: "Paid in Full Now" },
+                  { key: "PARTIAL", label: "Partial Payment" },
+                  { key: "UNPAID", label: "Pay Later (Balance Due)" },
+                ].map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setPayTiming(opt.key as typeof payTiming)}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-semibold cursor-pointer transition-colors ${
+                      payTiming === opt.key
+                        ? "bg-[#0A2540] text-white"
+                        : "bg-white border border-[#CBD5E1] text-[#475569]"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
 
-          <div className="flex items-center justify-between rounded-xl bg-[#EAF2FD] px-4 py-3 font-mono font-bold text-[#0A2540]">
-            <span>Estimated Invoice Total:</span>
-            <span>{fmtEtb(Math.max(0, invSubtotal - discountEtb))}</span>
+            {payTiming !== "UNPAID" && (
+              <>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  {PAYMENT_METHODS.map((m) => (
+                    <button
+                      key={m.value}
+                      type="button"
+                      onClick={() => setQuickPayMethod(m.value)}
+                      className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold cursor-pointer transition-all ${
+                        quickPayMethod === m.value
+                          ? "border-[#0B63CE] bg-[#0B63CE] text-white shadow-sm"
+                          : "border-[#CBD5E1] bg-white text-[#0A2540] hover:border-[#0B63CE]"
+                      }`}
+                    >
+                      {quickPayMethod === m.value && <CheckCircle2 className="h-3.5 w-3.5" />}
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {payTiming === "PARTIAL" && (
+                    <div>
+                      <label className={labelClass}>Amount Paid Now (ETB) *</label>
+                      <input
+                        type="number"
+                        required
+                        min={0.01}
+                        max={netCharge}
+                        step="0.01"
+                        value={quickPayAmount}
+                        onChange={(e) => setQuickPayAmount(e.target.value)}
+                        placeholder={`Max ${netCharge}`}
+                        className={inputClass}
+                      />
+                    </div>
+                  )}
+                  <div className={payTiming === "PARTIAL" ? "" : "sm:col-span-1"}>
+                    <label className={labelClass}>Transfer / Telebirr / Receipt Ref #</label>
+                    <input
+                      type="text"
+                      value={quickPayRef}
+                      onChange={(e) => setQuickPayRef(e.target.value)}
+                      placeholder="e.g., Telebirr Txn ID / Bank Ref"
+                      className={inputClass}
+                    />
+                  </div>
+                  <div className={payTiming === "PARTIAL" ? "sm:col-span-2" : "sm:col-span-1"}>
+                    <label className={labelClass}>Notes (Optional)</label>
+                    <input
+                      type="text"
+                      value={quickPayNotes}
+                      onChange={(e) => setQuickPayNotes(e.target.value)}
+                      placeholder="Optional note on receipt"
+                      className={inputClass}
+                    />
+                  </div>
+                </div>
+              </>
+            )}
           </div>
 
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="secondary" onClick={() => setInvModalOpen(false)}>
+          <div className="flex items-center justify-between rounded-xl bg-[#EAF2FD] px-5 py-3.5 font-mono text-base font-bold text-[#0A2540]">
+            <span>Total Charge:</span>
+            <span>{fmtEtb(netCharge)}</span>
+          </div>
+
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setRecordModalOpen(false)}>
               Cancel
             </Button>
-            {!editingDraftId && (
-              <Button
-                type="button"
-                variant="secondary"
-                loading={savingInv}
-                onClick={() => submitInvoice(true)}
-              >
-                Save as Draft
-              </Button>
-            )}
-            <Button type="button" loading={savingInv} onClick={() => submitInvoice(false)}>
-              {editingDraftId ? "Save Draft Changes" : "Issue Invoice"}
+            <Button type="submit" loading={savingRecord}>
+              <Printer className="h-4 w-4" />
+              {payTiming === "UNPAID" ? "Save Pending Balance" : "Record Payment & Print Receipt"}
             </Button>
           </div>
-        </div>
+        </form>
       </Modal>
 
-      {/* Record Payment / Refund Modal */}
+      {/* Collect Balance / Refund Modal */}
       <Modal
-        open={Boolean(payInvoice)}
-        onClose={() => setPayInvoice(null)}
+        open={Boolean(payTarget)}
+        onClose={() => setPayTarget(null)}
         title={
           isRefund
-            ? `Issue Refund — ${payInvoice?.invoiceNumber || ""}`
-            : `Record Payment — ${payInvoice?.invoiceNumber || ""}`
+            ? `Issue Refund — ${payTarget?.patient.fullName || ""}`
+            : `Collect Payment — ${payTarget?.patient.fullName || ""}`
         }
       >
-        <form onSubmit={submitPayment} className="space-y-4 text-xs">
-          <div className="rounded-xl bg-[#F7F9FC] p-3 font-mono">
-            Patient: {payInvoice?.patient.fullName} · Remaining Balance:{" "}
-            <strong>{fmtEtb(payInvoice?.balanceEtb || 0)}</strong>
+        <form onSubmit={submitFollowUpPayment} className="space-y-4 text-sm">
+          <div className="rounded-xl bg-[#F7F9FC] border border-[#E2E8F0] p-3.5 font-mono text-xs">
+            Record: {payTarget?.invoiceNumber} · Remaining Balance:{" "}
+            <strong>{fmtEtb(payTarget?.balanceEtb || 0)}</strong>
           </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label className={labelClass}>Amount (ETB) *</label>
-              <input
-                type="number"
-                required
-                min={0.01}
-                step="0.01"
-                value={payAmount}
-                onChange={(e) => setPayAmount(Number(e.target.value))}
-                className={inputClass}
-              />
-            </div>
-            <div>
-              <label className={labelClass}>Payment Method *</label>
-              <select
-                value={payMethod}
-                onChange={(e) => setPayMethod(e.target.value)}
-                className={inputClass}
-              >
-                <option value="CASH">Cash</option>
-                <option value="TELEBIRR">Telebirr</option>
-                <option value="CBE_BIRR">CBE Birr</option>
-                <option value="BANK_TRANSFER">Bank Transfer</option>
-                <option value="POS_CARD">POS Card</option>
-              </select>
+          <div>
+            <label className={labelClass}>Amount (ETB) *</label>
+            <input
+              type="number"
+              required
+              min={0.01}
+              step="0.01"
+              value={payAmount}
+              onChange={(e) => setPayAmount(Number(e.target.value))}
+              className={inputClass}
+            />
+          </div>
+          <div>
+            <label className={labelClass}>Paid By (Payment Method) *</label>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {PAYMENT_METHODS.map((m) => (
+                <button
+                  key={m.value}
+                  type="button"
+                  onClick={() => setPayMethod(m.value)}
+                  className={`rounded-xl border px-3 py-2 text-xs font-bold cursor-pointer ${
+                    payMethod === m.value
+                      ? "border-[#0B63CE] bg-[#0B63CE] text-white"
+                      : "border-[#CBD5E1] bg-white text-[#0A2540]"
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
             </div>
           </div>
           <div>
@@ -1503,7 +1610,7 @@ export default function BillingFinancePage() {
               type="text"
               value={payRef}
               onChange={(e) => setPayRef(e.target.value)}
-              placeholder="e.g., FT26340..."
+              placeholder="e.g., Telebirr / CBE reference"
               className={inputClass}
             />
           </div>
@@ -1517,7 +1624,7 @@ export default function BillingFinancePage() {
             />
           </div>
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="secondary" onClick={() => setPayInvoice(null)}>
+            <Button type="button" variant="secondary" onClick={() => setPayTarget(null)}>
               Cancel
             </Button>
             <Button
@@ -1525,13 +1632,13 @@ export default function BillingFinancePage() {
               variant={isRefund ? "danger" : "primary"}
               loading={processingPay}
             >
-              Confirm {isRefund ? "Refund" : "Payment"}
+              {isRefund ? "Confirm Refund" : "Record & Open Receipt"}
             </Button>
           </div>
         </form>
       </Modal>
 
-      {/* Printable Receipt Modal */}
+      {/* Printable Official Clinic Receipt Modal */}
       <Modal
         open={Boolean(receiptView)}
         onClose={() => setReceiptView(null)}
@@ -1539,38 +1646,55 @@ export default function BillingFinancePage() {
         maxWidth="max-w-md"
       >
         {receiptView && (
-          <div className="space-y-4 text-xs">
+          <div className="space-y-4 text-sm">
             <div className="text-center border-b border-[#E2E8F0] pb-4">
               <p className="text-lg font-bold text-[#0A2540]">
                 {clinicSettings?.clinicName || "FENAN DENTAL CLINIC"}
               </p>
-              <p className="text-[#475569]">{clinicSettings?.address}</p>
-              <p className="font-mono text-[#475569]">Tel: {clinicSettings?.phone}</p>
+              <p className="text-xs text-[#475569]">{clinicSettings?.address}</p>
+              <p className="font-mono text-xs text-[#475569]">Tel: {clinicSettings?.phone}</p>
             </div>
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <div className="flex justify-between">
                 <span className="text-[#475569]">Receipt No:</span>
-                <span className="font-mono font-bold">{receiptView.payment.receiptNumber}</span>
+                <span className="font-mono font-bold text-[#0B63CE]">
+                  {receiptView.payment.receiptNumber}
+                </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-[#475569]">Invoice No:</span>
-                <span className="font-mono">{receiptView.invoice.invoiceNumber}</span>
+                <span className="text-[#475569]">Date:</span>
+                <span className="font-mono text-xs">
+                  {new Date(receiptView.payment.paidAt).toLocaleString()}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-[#475569]">Patient:</span>
-                <span className="font-semibold">{receiptView.invoice.patient.fullName}</span>
+                <span className="font-semibold">
+                  {receiptView.invoice.patient.fullName} ({receiptView.invoice.patient.patientCode})
+                </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-[#475569]">Method:</span>
-                <span>{receiptView.payment.method.replace(/_/g, " ")}</span>
+                <span className="text-[#475569]">Paid By:</span>
+                <Badge tone="navy">{receiptView.payment.method.replace(/_/g, " ")}</Badge>
               </div>
               {receiptView.payment.referenceNumber && (
                 <div className="flex justify-between">
-                  <span className="text-[#475569]">Reference:</span>
+                  <span className="text-[#475569]">Reference #:</span>
                   <span className="font-mono">{receiptView.payment.referenceNumber}</span>
                 </div>
               )}
-              <div className="flex justify-between border-t border-[#E2E8F0] pt-2 text-sm font-bold text-[#0A2540]">
+              <div className="border-t border-[#F1F5F9] pt-2 text-xs space-y-1">
+                <p className="font-semibold text-[#475569]">Services / Items:</p>
+                {receiptView.invoice.items.map((it) => (
+                  <div key={it.id} className="flex justify-between">
+                    <span>
+                      {it.description} × {it.quantity}
+                    </span>
+                    <span className="font-mono">{fmtEtb(it.lineTotal)}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="flex justify-between border-t border-[#E2E8F0] pt-2 text-base font-bold text-[#0A2540]">
                 <span>
                   Amount{" "}
                   {receiptView.payment.isReversal
@@ -1582,14 +1706,25 @@ export default function BillingFinancePage() {
                 </span>
                 <span className="font-mono">{fmtEtb(receiptView.payment.amountEtb)}</span>
               </div>
-              <div className="flex justify-between text-[#475569]">
+              <div className="flex justify-between text-xs text-[#475569]">
                 <span>Remaining Balance:</span>
-                <span className="font-mono">{fmtEtb(receiptView.invoice.balanceEtb)}</span>
+                <span className="font-mono font-semibold">
+                  {fmtEtb(receiptView.invoice.balanceEtb)}
+                </span>
               </div>
             </div>
-            <Button type="button" onClick={() => window.print()} className="no-print w-full">
-              <Printer className="h-3.5 w-3.5" /> Print Receipt
-            </Button>
+            <div className="no-print grid grid-cols-2 gap-2 pt-2">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => triggerReceiptDownload(receiptView.invoice, receiptView.payment)}
+              >
+                <Download className="h-4 w-4" /> Download PDF
+              </Button>
+              <Button type="button" onClick={() => window.print()}>
+                <Printer className="h-4 w-4" /> Print Receipt
+              </Button>
+            </div>
           </div>
         )}
       </Modal>
@@ -1600,7 +1735,7 @@ export default function BillingFinancePage() {
         onClose={() => setExpModalOpen(false)}
         title="Record Clinic Expense"
       >
-        <form onSubmit={submitExpense} className="space-y-3 text-xs">
+        <form onSubmit={submitExpense} className="space-y-3 text-sm">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className={labelClass}>Category *</label>
@@ -1636,11 +1771,11 @@ export default function BillingFinancePage() {
                 onChange={(e) => setExpMethod(e.target.value)}
                 className={inputClass}
               >
-                <option value="CASH">Cash</option>
-                <option value="BANK_TRANSFER">Bank Transfer</option>
-                <option value="TELEBIRR">Telebirr</option>
-                <option value="CBE_BIRR">CBE Birr</option>
-                <option value="POS_CARD">POS Card</option>
+                {PAYMENT_METHODS.map((m) => (
+                  <option key={m.value} value={m.value}>
+                    {m.label}
+                  </option>
+                ))}
               </select>
             </div>
             <div>

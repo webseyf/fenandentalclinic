@@ -83,7 +83,7 @@ export async function GET() {
         orderBy: { issuedAt: "desc" },
       }),
       prisma.patient.findMany({
-        select: { id: true, patientCode: true, fullName: true },
+        select: { id: true, patientCode: true, fullName: true, phone: true },
         orderBy: { fullName: "asc" },
       }),
       prisma.serviceCatalog.findMany({
@@ -245,6 +245,7 @@ export async function POST(req: Request) {
       applyTax,
       isDraft,
       notes,
+      immediatePayment,
     } = body as {
       patientId: string;
       dentistId?: string;
@@ -260,6 +261,13 @@ export async function POST(req: Request) {
       applyTax?: boolean;
       isDraft?: boolean;
       notes?: string;
+      immediatePayment?: {
+        amountEtb?: number | string;
+        method?: PaymentMethod;
+        referenceNumber?: string;
+        notes?: string;
+        idempotencyKey?: string;
+      } | null;
     };
 
     if (!patientId || !Array.isArray(items) || items.length === 0) {
@@ -347,13 +355,71 @@ export async function POST(req: Request) {
     const total = taxableAmount.plus(taxEtb).toDecimalPlaces(2);
 
     const prefix = clinicSetting?.invoicePrefix || "INV";
+    const receiptPrefix = clinicSetting?.receiptPrefix || "RCP";
     const invoiceNumber = `${prefix}-${new Date().getFullYear()}-${crypto
       .randomBytes(3)
       .toString("hex")
       .toUpperCase()}`;
 
-    const invoice = await prisma.$transaction(async (tx) => {
-      return tx.invoice.create({
+    let payAmountDec = ZERO_ETB;
+    let payMethod: PaymentMethod = "CASH";
+    const hasImmediatePayment = Boolean(immediatePayment && !isDraft);
+    if (hasImmediatePayment && immediatePayment) {
+      const allowedMethods: PaymentMethod[] = [
+        "CASH",
+        "TELEBIRR",
+        "CBE_BIRR",
+        "BANK_TRANSFER",
+        "POS_CARD",
+      ];
+      payMethod =
+        immediatePayment.method && allowedMethods.includes(immediatePayment.method)
+          ? immediatePayment.method
+          : "CASH";
+      payAmountDec =
+        immediatePayment.amountEtb !== undefined &&
+        immediatePayment.amountEtb !== null &&
+        immediatePayment.amountEtb !== ""
+          ? toDecimal(immediatePayment.amountEtb)
+          : total;
+      if (payAmountDec.lte(ZERO_ETB)) {
+        return NextResponse.json(
+          { error: "Payment amount must be greater than zero." },
+          { status: 400 }
+        );
+      }
+      if (payAmountDec.gt(total)) {
+        return NextResponse.json(
+          { error: "Payment amount cannot exceed total charge." },
+          { status: 400 }
+        );
+      }
+    }
+
+    const receiptNumber = `${receiptPrefix}-${new Date().getFullYear()}-${crypto
+      .randomBytes(3)
+      .toString("hex")
+      .toUpperCase()}`;
+
+    const txResult = await prisma.$transaction(async (tx) => {
+      if (hasImmediatePayment && immediatePayment?.idempotencyKey) {
+        const dup = await tx.payment.findUnique({
+          where: { idempotencyKey: immediatePayment.idempotencyKey },
+        });
+        if (dup) throw new Error("DUPLICATE_PAYMENT");
+      }
+
+      const initialPaid = hasImmediatePayment ? payAmountDec : ZERO_ETB;
+      const initialBalance = total.minus(initialPaid).toDecimalPlaces(2);
+      const initialStatus = isDraft
+        ? "DRAFT"
+        : initialBalance.lte(ZERO_ETB)
+        ? "PAID"
+        : initialPaid.gt(ZERO_ETB)
+        ? "PARTIAL"
+        : "UNPAID";
+
+      const createdInv = await tx.invoice.create({
         data: {
           invoiceNumber,
           patientId,
@@ -364,16 +430,41 @@ export async function POST(req: Request) {
           discountReason: discountReason?.trim() || null,
           taxEtb,
           totalEtb: total,
-          paidEtb: ZERO_ETB,
-          balanceEtb: total,
-          status: isDraft ? "DRAFT" : total.eq(ZERO_ETB) ? "PAID" : "UNPAID",
+          paidEtb: initialPaid,
+          balanceEtb: initialBalance,
+          status: initialStatus,
           finalizedAt: isDraft ? null : new Date(),
           notes: notes?.trim() || null,
           items: { create: parsedItems },
         },
-        include: { items: true },
+        include: {
+          patient: { select: { id: true, patientCode: true, fullName: true, phone: true } },
+          dentist: { select: { id: true, fullName: true } },
+          items: true,
+        },
       });
+
+      let createdPayment = null;
+      if (hasImmediatePayment && immediatePayment) {
+        createdPayment = await tx.payment.create({
+          data: {
+            receiptNumber,
+            idempotencyKey: immediatePayment.idempotencyKey || null,
+            invoiceId: createdInv.id,
+            amountEtb: payAmountDec,
+            method: payMethod,
+            referenceNumber: immediatePayment.referenceNumber?.trim() || null,
+            receivedById: user.id,
+            notes: immediatePayment.notes?.trim() || null,
+          },
+          include: { receivedBy: { select: { fullName: true } } },
+        });
+      }
+
+      return { invoice: createdInv, payment: createdPayment };
     });
+
+    const { invoice, payment } = txResult;
 
     await Promise.all([
       recordAuditEvent({
@@ -383,34 +474,51 @@ export async function POST(req: Request) {
         entityType: "Invoice",
         entityId: invoice.id,
         ipAddress: getClientIp(req),
-        details: { invoiceNumber, totalEtb: toEtbNumber(total) },
+        details: {
+          invoiceNumber,
+          totalEtb: toEtbNumber(total),
+          ...(payment ? { receiptNumber, method: payMethod, paidEtb: toEtbNumber(payAmountDec) } : {}),
+        },
       }),
       recordFinancialAudit({
         actorId: user.id,
         actorName: user.fullName,
         actorRole: user.role,
-        action: isDraft ? "INVOICE_DRAFT_CREATE" : "INVOICE_CREATE",
-        entityType: "Invoice",
-        entityId: invoice.id,
-        referenceNumber: invoiceNumber,
-        amountEtb: toEtbNumber(total),
+        action: payment ? "PAYMENT_RECORD" : isDraft ? "INVOICE_DRAFT_CREATE" : "INVOICE_CREATE",
+        entityType: payment ? "Payment" : "Invoice",
+        entityId: payment ? payment.id : invoice.id,
+        referenceNumber: payment ? receiptNumber : invoiceNumber,
+        amountEtb: toEtbNumber(payment ? payAmountDec : total),
         newValue: {
           subtotalEtb: toEtbNumber(subtotal),
           discountEtb: toEtbNumber(discount),
           taxEtb: toEtbNumber(taxEtb),
           totalEtb: toEtbNumber(total),
+          paidEtb: toEtbNumber(invoice.paidEtb),
+          balanceEtb: toEtbNumber(invoice.balanceEtb),
+          method: payment ? payMethod : undefined,
           status: invoice.status,
         },
       }),
     ]);
 
-    return NextResponse.json({ invoice: serializeInvoice(invoice) }, { status: 201 });
+    return NextResponse.json(
+      {
+        invoice: serializeInvoice({
+          ...invoice,
+          payments: payment ? [payment] : [],
+        }),
+        payment: payment ? { ...payment, amountEtb: toEtbNumber(payment.amountEtb) } : null,
+      },
+      { status: 201 }
+    );
   } catch (err) {
     const msg = err instanceof Error ? err.message : "ERROR";
     if (msg === "UNAUTHORIZED") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     if (msg === "FORBIDDEN") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     if (msg === "INVALID_DECIMAL") return NextResponse.json({ error: "Invalid numeric amount." }, { status: 400 });
-    return NextResponse.json({ error: "Failed to create invoice" }, { status: 500 });
+    if (msg === "DUPLICATE_PAYMENT") return NextResponse.json({ error: "Duplicate payment submission blocked." }, { status: 409 });
+    return NextResponse.json({ error: "Failed to record billing" }, { status: 500 });
   }
 }
 

@@ -239,7 +239,7 @@ export default function PatientsPage() {
       )}
 
       {/* Search Bar */}
-      <div className="flex items-center gap-2 rounded-2xl border border-[#E2E8F0] bg-white px-4 py-2.5">
+      <div className="flex items-center gap-2.5 rounded-2xl border border-[#E2E8F0] bg-white px-4 py-3">
         <Search className="h-4 w-4 text-[#475569]" />
         <input
           type="search"
@@ -249,12 +249,12 @@ export default function PatientsPage() {
             setQ(e.target.value);
             loadPatients(e.target.value);
           }}
-          className="w-full bg-transparent text-xs focus:outline-none"
+          className="w-full bg-transparent text-sm focus:outline-none"
         />
       </div>
 
       {loading ? (
-        <p className="py-10 text-center text-xs text-[#475569]">Loading patient records...</p>
+        <p className="py-10 text-center text-sm text-[#475569]">Loading patient records...</p>
       ) : patients.length === 0 ? (
         <EmptyState
           icon={<Users className="h-5 w-5" />}
@@ -264,7 +264,7 @@ export default function PatientsPage() {
       ) : (
         <div className="rounded-2xl border border-[#E2E8F0] bg-white overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-left text-sm">
               <thead className="bg-[#F7F9FC] text-[#475569] border-b border-[#E2E8F0]">
                 <tr>
                   <th className="px-4 py-3 font-semibold">Patient ID</th>
@@ -295,7 +295,7 @@ export default function PatientsPage() {
                     <td className="px-4 py-3 text-right">
                       <Link
                         href={`/app/patients/${p.id}`}
-                        className="inline-flex items-center rounded-xl bg-[#0B63CE] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#094FA6] transition-colors"
+                        className="inline-flex items-center rounded-xl bg-[#0B63CE] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#094FA6] transition-colors"
                       >
                         Open Chart & Profile
                       </Link>

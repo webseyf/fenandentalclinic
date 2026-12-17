@@ -1,13 +1,14 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { CheckCircle2, FileText, Plus, Printer, Receipt } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import { CheckCircle2, FileText, Plus, Printer, Receipt, Search } from "lucide-react";
 import {
   AlertBanner,
   Badge,
   Button,
   EmptyState,
   PageHeader,
+  SearchableSelect,
   inputClass,
   labelClass,
 } from "@/components/ui/ClinicUI";
@@ -49,6 +50,8 @@ export default function TreatmentPlansPage() {
   const [estimatedCostEtb, setEstimatedCostEtb] = useState(5000);
   const [priority, setPriority] = useState("ROUTINE");
   const [saving, setSaving] = useState(false);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
   const [alert, setAlert] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
   async function loadPlans() {
@@ -127,6 +130,32 @@ export default function TreatmentPlansPage() {
     }
   }
 
+  const patientOptions = useMemo(
+    () =>
+      patients.map((p) => ({
+        value: p.id,
+        label: p.fullName,
+        sublabel: p.patientCode,
+      })),
+    [patients]
+  );
+
+  const filteredPlans = useMemo(() => {
+    return plans.filter((p) => {
+      if (statusFilter && p.status !== statusFilter) return false;
+      if (search.trim()) {
+        const q = search.toLowerCase();
+        return (
+          p.title.toLowerCase().includes(q) ||
+          p.procedureName.toLowerCase().includes(q) ||
+          p.patient.fullName.toLowerCase().includes(q) ||
+          p.patient.patientCode.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [plans, statusFilter, search]);
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -160,19 +189,13 @@ export default function TreatmentPlansPage() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div>
               <label className={labelClass}>Patient *</label>
-              <select
-                required
+              <SearchableSelect
                 value={patientId}
-                onChange={(e) => setPatientId(e.target.value)}
-                className={inputClass}
-              >
-                <option value="">Select Patient...</option>
-                {patients.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.patientCode} — {p.fullName}
-                  </option>
-                ))}
-              </select>
+                onChange={setPatientId}
+                options={patientOptions}
+                placeholder="Select patient..."
+                searchPlaceholder="Search patient name or code..."
+              />
             </div>
             <div>
               <label className={labelClass}>Plan Title *</label>
@@ -267,7 +290,34 @@ export default function TreatmentPlansPage() {
         </form>
       )}
 
-      {plans.length === 0 ? (
+      <div className="no-print grid grid-cols-1 gap-3 rounded-2xl border border-[#E2E8F0] bg-white p-4 sm:grid-cols-3">
+        <div className="sm:col-span-2 flex items-center gap-2 rounded-xl border border-[#CBD5E1] bg-[#F7F9FC] px-3.5 py-2.5">
+          <Search className="h-4 w-4 text-[#475569]" />
+          <input
+            type="search"
+            placeholder="Search treatment plan, procedure, or patient..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full bg-transparent text-sm focus:outline-none"
+          />
+        </div>
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className={inputClass}
+        >
+          <option value="">All Plan Statuses</option>
+          {["PROPOSED", "AWAITING_APPROVAL", "APPROVED", "IN_PROGRESS", "COMPLETED", "CANCELLED"].map(
+            (st) => (
+              <option key={st} value={st}>
+                {st.replace(/_/g, " ")}
+              </option>
+            )
+          )}
+        </select>
+      </div>
+
+      {filteredPlans.length === 0 ? (
         <EmptyState
           icon={<FileText className="h-5 w-5" />}
           title="No treatment plans recorded"
@@ -275,10 +325,10 @@ export default function TreatmentPlansPage() {
         />
       ) : (
         <div className="space-y-3">
-          {plans.map((p) => (
+          {filteredPlans.map((p) => (
             <div
               key={p.id}
-              className="rounded-2xl border border-[#E2E8F0] bg-white p-5 flex flex-col justify-between gap-4 md:flex-row md:items-center text-xs"
+              className="rounded-2xl border border-[#E2E8F0] bg-white p-5 flex flex-col justify-between gap-4 md:flex-row md:items-center text-sm"
             >
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">

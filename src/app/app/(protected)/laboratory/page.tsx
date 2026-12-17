@@ -1,10 +1,12 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  ArrowRight,
   Building2,
   CreditCard,
+  Download,
   Eye,
   FilePlus2,
   FlaskConical,
@@ -20,9 +22,11 @@ import {
   EmptyState,
   Modal,
   PageHeader,
+  SearchableSelect,
   inputClass,
   labelClass,
 } from "@/components/ui/ClinicUI";
+import { downloadLabOrderPdf } from "@/lib/pdf-export";
 
 interface LabPartner {
   id: string;
@@ -78,7 +82,7 @@ interface LabCaseRow {
   }[];
 }
 
-const LAB_STAGES = [
+const LAB_PIPELINE = [
   "CREATED",
   "AWAITING_LAB_ASSIGNMENT",
   "SENT_TO_LAB",
@@ -88,8 +92,9 @@ const LAB_STAGES = [
   "RECEIVED_BY_CLINIC",
   "READY_FOR_FITTING",
   "FITTED_COMPLETED",
-  "CANCELLED",
 ];
+
+const LAB_STAGES = [...LAB_PIPELINE, "CANCELLED"];
 
 const CASE_TYPES = [
   "CROWN",
@@ -102,13 +107,29 @@ const CASE_TYPES = [
   "OTHER",
 ];
 
+const VITA_SHADES = ["A1", "A2", "A3", "A3.5", "B1", "B2", "C1", "C2", "D2", "BL2"];
+
+const PAYMENT_METHODS = [
+  { value: "BANK_TRANSFER", label: "Bank Transfer" },
+  { value: "CASH", label: "Cash" },
+  { value: "TELEBIRR", label: "Telebirr" },
+  { value: "CBE_BIRR", label: "CBE Birr" },
+  { value: "POS_CARD", label: "POS Card" },
+];
+
 const fmtEtb = (n: number) =>
   `ETB ${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+function addDaysIso(days: number): string {
+  return new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+}
 
 export default function LaboratoryPage() {
   const [cases, setCases] = useState<LabCaseRow[]>([]);
   const [labs, setLabs] = useState<LabPartner[]>([]);
-  const [patients, setPatients] = useState<{ id: string; patientCode: string; fullName: string }[]>([]);
+  const [patients, setPatients] = useState<
+    { id: string; patientCode: string; fullName: string; phone?: string }[]
+  >([]);
   const [dentists, setDentists] = useState<{ id: string; fullName: string }[]>([]);
   const [alert, setAlert] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
@@ -126,7 +147,7 @@ export default function LaboratoryPage() {
   const [teeth, setTeeth] = useState("");
   const [shade, setShade] = useState("A2");
   const [priority, setPriority] = useState("NORMAL");
-  const [expectedDelivery, setExpectedDelivery] = useState("");
+  const [expectedDelivery, setExpectedDelivery] = useState(() => addDaysIso(5));
   const [estimatedCostEtb, setEstimatedCostEtb] = useState("4500");
   const [clinicalInstructions, setClinicalInstructions] = useState("");
   const [savingCase, setSavingCase] = useState(false);
@@ -142,9 +163,15 @@ export default function LaboratoryPage() {
   const [activeCase, setActiveCase] = useState<LabCaseRow | null>(null);
   const [nextStatus, setNextStatus] = useState("");
   const [statusNote, setStatusNote] = useState("");
+  const [editTeeth, setEditTeeth] = useState("");
+  const [editShade, setEditShade] = useState("");
+  const [editPriority, setEditPriority] = useState("NORMAL");
+  const [editLabId, setEditLabId] = useState("");
+  const [editExpected, setEditExpected] = useState("");
   const [labNotesEdit, setLabNotesEdit] = useState("");
   const [actualCostEdit, setActualCostEdit] = useState("");
   const [payAmount, setPayAmount] = useState("");
+  const [payMethod, setPayMethod] = useState("BANK_TRANSFER");
   const [payRef, setPayRef] = useState("");
   const [attTitle, setAttTitle] = useState("");
   const [attType, setAttType] = useState("BEFORE_PHOTO");
@@ -160,7 +187,7 @@ export default function LaboratoryPage() {
       setDentists(data.dentists || []);
       if (activeCase) {
         const refreshed = (data.cases || []).find((c: LabCaseRow) => c.id === activeCase.id);
-        if (refreshed) setActiveCase(refreshed);
+        if (refreshed) openCaseModal(refreshed);
       }
     }
   }
@@ -171,6 +198,36 @@ export default function LaboratoryPage() {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  function openCaseModal(c: LabCaseRow) {
+    setActiveCase(c);
+    setNextStatus(c.status);
+    setEditTeeth(c.teeth || "");
+    setEditShade(c.shade || "");
+    setEditPriority(c.priority);
+    setEditLabId(c.laboratoryId || "");
+    setEditExpected(c.expectedDelivery || "");
+    setLabNotesEdit(c.laboratoryNotes || "");
+    setActualCostEdit(String(c.actualCostEtb || c.estimatedCostEtb));
+    const target = c.actualCostEtb > 0 ? c.actualCostEtb : c.estimatedCostEtb;
+    const rem = Math.max(0, target - c.paidEtb);
+    setPayAmount(rem > 0 ? String(rem) : "");
+  }
+
+  const patientOptions = useMemo(
+    () =>
+      patients.map((p) => ({
+        value: p.id,
+        label: p.fullName,
+        sublabel: `${p.patientCode}${p.phone ? ` · ${p.phone}` : ""}`,
+      })),
+    [patients]
+  );
+
+  const dentistOptions = useMemo(
+    () => dentists.map((d) => ({ value: d.id, label: d.fullName })),
+    [dentists]
+  );
 
   async function handleCreateCase(e: React.FormEvent) {
     e.preventDefault();
@@ -235,25 +292,37 @@ export default function LaboratoryPage() {
     }
   }
 
-  async function handleUpdateCase(e: React.FormEvent) {
+  async function handleUpdateCase(e: React.FormEvent, overrideStatus?: string) {
     e.preventDefault();
     if (!activeCase) return;
+    const statusToSave = overrideStatus || nextStatus || activeCase.status;
     const res = await fetch("/api/app/laboratory", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         id: activeCase.id,
-        status: nextStatus || activeCase.status,
+        status: statusToSave,
         statusNote,
+        teeth: editTeeth,
+        shade: editShade,
+        priority: editPriority,
+        laboratoryId: editLabId || null,
+        expectedDelivery: editExpected,
         laboratoryNotes: labNotesEdit,
         actualCostEtb: actualCostEdit,
       }),
     });
-    if (res.ok) {
-      setStatusNote("");
-      setAlert({ type: "success", message: "Laboratory case updated." });
-      loadLab();
+    const data = await res.json();
+    if (!res.ok) {
+      setAlert({ type: "error", message: data.error || "Update failed" });
+      return;
     }
+    setStatusNote("");
+    setAlert({
+      type: "success",
+      message: `Case ${activeCase.caseNumber} updated (${statusToSave.replace(/_/g, " ")}).`,
+    });
+    loadLab();
   }
 
   async function handleLabPayment(e: React.FormEvent) {
@@ -267,7 +336,7 @@ export default function LaboratoryPage() {
         action: "payment",
         amountEtb: payAmount,
         referenceNumber: payRef,
-        method: "BANK_TRANSFER",
+        method: payMethod,
       }),
     });
     const data = await res.json();
@@ -277,7 +346,10 @@ export default function LaboratoryPage() {
     }
     setPayAmount("");
     setPayRef("");
-    setAlert({ type: "success", message: "Lab payment recorded and logged to Expenses." });
+    setAlert({
+      type: "success",
+      message: `Lab payment via ${payMethod.replace(/_/g, " ")} recorded & logged to Expenses.`,
+    });
     loadLab();
   }
 
@@ -299,6 +371,18 @@ export default function LaboratoryPage() {
   }
 
   const delayedCount = cases.filter((c) => c.isDelayed).length;
+  const readyForFittingCount = cases.filter((c) =>
+    ["RECEIVED_BY_CLINIC", "READY_FOR_FITTING"].includes(c.status)
+  ).length;
+  const activeInLabCount = cases.filter((c) =>
+    ["SENT_TO_LAB", "IN_PROGRESS", "QUALITY_REVIEW", "READY_FOR_DELIVERY"].includes(c.status)
+  ).length;
+  const unpaidBalanceTotal = cases.reduce((sum, c) => {
+    if (c.status === "CANCELLED") return sum;
+    const target = c.actualCostEtb > 0 ? c.actualCostEtb : c.estimatedCostEtb;
+    return sum + Math.max(0, target - c.paidEtb);
+  }, 0);
+
   const filteredCases = cases.filter((c) => {
     if (statusFilter && c.status !== statusFilter) return false;
     if (delayedOnly && !c.isDelayed) return false;
@@ -308,31 +392,41 @@ export default function LaboratoryPage() {
         c.caseNumber.toLowerCase().includes(q) ||
         c.procedure.toLowerCase().includes(q) ||
         c.patient.fullName.toLowerCase().includes(q) ||
-        c.laboratoryName.toLowerCase().includes(q)
+        c.patient.patientCode.toLowerCase().includes(q) ||
+        c.laboratoryName.toLowerCase().includes(q) ||
+        (c.teeth && c.teeth.toLowerCase().includes(q))
       );
     }
     return true;
   });
 
+  const activeStageIndex = activeCase ? LAB_PIPELINE.indexOf(activeCase.status) : -1;
+  const suggestedNextStage =
+    activeStageIndex >= 0 && activeStageIndex < LAB_PIPELINE.length - 1
+      ? LAB_PIPELINE[activeStageIndex + 1]
+      : null;
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Dental Laboratory Management"
-        subtitle="End-to-end 9-stage prosthetic & orthodontic case tracking, partner labs, attachments, and lab cost accounting."
+        subtitle="Standard dental lab work orders, 9-stage fabrication pipeline, VITA shade tracking, partner turnaround, and cost accounting."
         actions={
           <>
             <Button variant="secondary" onClick={() => setLabModalOpen(true)}>
-              <Building2 className="h-3.5 w-3.5" /> Partner Labs ({labs.length})
+              <Building2 className="h-4 w-4" /> Partner Labs ({labs.length})
             </Button>
             <Button
               onClick={() => {
                 setPatientId(patients[0]?.id || "");
                 setDentistId(dentists[0]?.id || "");
-                setLaboratoryId(labs[0]?.id || "");
+                const firstLab = labs[0];
+                setLaboratoryId(firstLab?.id || "");
+                setExpectedDelivery(addDaysIso(firstLab?.defaultTurnaroundDays || 5));
                 setCreateOpen(true);
               }}
             >
-              <Plus className="h-3.5 w-3.5" /> New Lab Case
+              <Plus className="h-4 w-4" /> New Lab Case
             </Button>
           </>
         }
@@ -346,8 +440,40 @@ export default function LaboratoryPage() {
         />
       )}
 
+      {/* KPI Dashboard Strip */}
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4">
+          <p className="text-xs font-semibold uppercase tracking-wider text-[#64748B]">
+            In Production at Lab
+          </p>
+          <p className="mt-1 text-2xl font-bold text-[#0B63CE]">{activeInLabCount}</p>
+        </div>
+        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4">
+          <p className="text-xs font-semibold uppercase tracking-wider text-[#64748B]">
+            Ready for Chair Fitting
+          </p>
+          <p className="mt-1 text-2xl font-bold text-emerald-700">{readyForFittingCount}</p>
+        </div>
+        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4">
+          <p className="text-xs font-semibold uppercase tracking-wider text-[#64748B]">
+            Overdue / Delayed
+          </p>
+          <p className={`mt-1 text-2xl font-bold ${delayedCount > 0 ? "text-[#D9232E]" : "text-[#0A2540]"}`}>
+            {delayedCount}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4">
+          <p className="text-xs font-semibold uppercase tracking-wider text-[#64748B]">
+            Unpaid Lab Balance
+          </p>
+          <p className="mt-1 font-mono text-xl font-bold text-[#0A2540]">
+            {fmtEtb(unpaidBalanceTotal)}
+          </p>
+        </div>
+      </div>
+
       {delayedCount > 0 && (
-        <div className="flex items-center justify-between rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-900">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
           <div className="flex items-center gap-2">
             <AlertTriangle className="h-4 w-4 text-[#D9232E]" />
             <span>
@@ -362,14 +488,14 @@ export default function LaboratoryPage() {
 
       {/* Search & Filters */}
       <div className="grid grid-cols-1 gap-3 rounded-2xl border border-[#E2E8F0] bg-white p-4 sm:grid-cols-3">
-        <div className="sm:col-span-2 flex items-center gap-2 rounded-xl border border-[#CBD5E1] bg-[#F7F9FC] px-3 py-2">
+        <div className="sm:col-span-2 flex items-center gap-2 rounded-xl border border-[#CBD5E1] bg-[#F7F9FC] px-3.5 py-2.5">
           <Search className="h-4 w-4 text-[#475569]" />
           <input
             type="search"
-            placeholder="Search case #, patient, procedure, or laboratory..."
+            placeholder="Search case #, patient name/code, tooth #, procedure, or laboratory..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full bg-transparent text-xs focus:outline-none"
+            className="w-full bg-transparent text-sm focus:outline-none"
           />
         </div>
         <select
@@ -388,9 +514,9 @@ export default function LaboratoryPage() {
 
       {filteredCases.length === 0 ? (
         <EmptyState
-          icon={<FlaskConical className="h-5 w-5" />}
+          icon={<FlaskConical className="h-6 w-6" />}
           title="No laboratory cases match your filters"
-          description="Create a new dental lab work order to track fabrication, delivery, fitting, and costs."
+          description="Create a new dental lab work order to track fabrication, shade, delivery, fitting, and costs."
         />
       ) : (
         <div className="space-y-3">
@@ -400,7 +526,7 @@ export default function LaboratoryPage() {
             return (
               <div
                 key={c.id}
-                className="rounded-2xl border border-[#E2E8F0] bg-white p-5 text-xs flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 hover:border-[#0B63CE] transition-colors"
+                className="rounded-2xl border border-[#E2E8F0] bg-white p-5 text-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 hover:border-[#0B63CE] transition-colors shadow-sm"
               >
                 <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
@@ -419,15 +545,15 @@ export default function LaboratoryPage() {
                     </Badge>
                     {c.isDelayed && <Badge tone="red">DELAYED</Badge>}
                   </div>
-                  <p className="text-sm font-bold text-[#0A2540]">
+                  <p className="text-base font-bold text-[#0A2540]">
                     {c.procedure} — {c.patient.fullName} ({c.patient.patientCode})
                   </p>
-                  <p className="text-[#475569]">
+                  <p className="text-sm text-[#475569]">
                     Lab: <strong>{c.laboratoryName}</strong> · Dentist: {c.dentist.fullName}
                     {c.teeth ? ` · Teeth: #${c.teeth}` : ""}
                     {c.shade ? ` · Shade: ${c.shade}` : ""}
                   </p>
-                  <p className="font-mono text-[11px] text-[#475569]">
+                  <p className="font-mono text-xs text-[#475569]">
                     Sent: {c.submissionDate} · Expected: {c.expectedDelivery || "TBD"} · Cost:{" "}
                     {fmtEtb(targetCost)} · Paid: {fmtEtb(c.paidEtb)} · Bal:{" "}
                     <strong>{fmtEtb(balance)}</strong> ({c.paymentStatus})
@@ -449,13 +575,26 @@ export default function LaboratoryPage() {
                   <Button
                     size="sm"
                     variant="secondary"
-                    onClick={() => {
-                      setActiveCase(c);
-                      setNextStatus(c.status);
-                      setLabNotesEdit(c.laboratoryNotes || "");
-                      setActualCostEdit(String(c.actualCostEtb));
-                    }}
+                    onClick={() => downloadLabOrderPdf({
+                      caseNumber: c.caseNumber,
+                      caseType: c.caseType,
+                      procedure: c.procedure,
+                      teeth: c.teeth,
+                      shade: c.shade,
+                      priority: c.priority,
+                      laboratoryName: c.laboratoryName,
+                      submissionDate: c.submissionDate,
+                      expectedDelivery: c.expectedDelivery,
+                      patientName: c.patient.fullName,
+                      patientCode: c.patient.patientCode,
+                      dentistName: c.dentist.fullName,
+                      clinicalInstructions: c.clinicalInstructions,
+                      laboratoryNotes: c.laboratoryNotes,
+                    })}
                   >
+                    <Download className="h-3.5 w-3.5" /> Work Order PDF
+                  </Button>
+                  <Button size="sm" onClick={() => openCaseModal(c)}>
                     <Eye className="h-3.5 w-3.5" /> Manage Case
                   </Button>
                 </div>
@@ -469,40 +608,30 @@ export default function LaboratoryPage() {
       <Modal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
-        title="Create Dental Laboratory Case"
+        title="Create Dental Laboratory Work Order"
         maxWidth="max-w-2xl"
       >
-        <form onSubmit={handleCreateCase} className="space-y-4 text-xs">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <form onSubmit={handleCreateCase} className="space-y-4 text-sm">
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
             <div>
               <label className={labelClass}>Patient *</label>
-              <select
-                required
+              <SearchableSelect
                 value={patientId}
-                onChange={(e) => setPatientId(e.target.value)}
-                className={inputClass}
-              >
-                <option value="">Select Patient...</option>
-                {patients.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.patientCode} — {p.fullName}
-                  </option>
-                ))}
-              </select>
+                onChange={setPatientId}
+                options={patientOptions}
+                placeholder="Select patient..."
+                searchPlaceholder="Search name, code, or phone..."
+              />
             </div>
             <div>
-              <label className={labelClass}>Treating Dentist *</label>
-              <select
+              <label className={labelClass}>Ordering Dentist *</label>
+              <SearchableSelect
                 value={dentistId}
-                onChange={(e) => setDentistId(e.target.value)}
-                className={inputClass}
-              >
-                {dentists.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.fullName}
-                  </option>
-                ))}
-              </select>
+                onChange={setDentistId}
+                options={dentistOptions}
+                placeholder="Select dentist..."
+                searchPlaceholder="Search dentist..."
+              />
             </div>
             <div>
               <label className={labelClass}>Case Category *</label>
@@ -522,13 +651,19 @@ export default function LaboratoryPage() {
               <label className={labelClass}>Partner Laboratory</label>
               <select
                 value={laboratoryId}
-                onChange={(e) => setLaboratoryId(e.target.value)}
+                onChange={(e) => {
+                  setLaboratoryId(e.target.value);
+                  const chosen = labs.find((l) => l.id === e.target.value);
+                  if (chosen) {
+                    setExpectedDelivery(addDaysIso(chosen.defaultTurnaroundDays));
+                  }
+                }}
                 className={inputClass}
               >
                 <option value="">Awaiting Lab Assignment</option>
                 {labs.map((l) => (
                   <option key={l.id} value={l.id}>
-                    {l.name}
+                    {l.name} ({l.defaultTurnaroundDays}d turnaround)
                   </option>
                 ))}
               </select>
@@ -540,42 +675,57 @@ export default function LaboratoryPage() {
                 required
                 value={procedure}
                 onChange={(e) => setProcedure(e.target.value)}
-                placeholder="e.g., Monolithic Zirconia Crown #11 & #21"
+                placeholder="e.g., Layered Zirconia Crown #11 & #21"
                 className={inputClass}
               />
             </div>
             <div>
-              <label className={labelClass}>Relevant Teeth (FDI)</label>
+              <label className={labelClass}>Teeth / Arch (FDI)</label>
               <input
                 type="text"
                 value={teeth}
                 onChange={(e) => setTeeth(e.target.value)}
-                placeholder="e.g., 11, 21"
+                placeholder="e.g., 11, 21 or Upper Arch"
                 className={inputClass}
               />
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className={labelClass}>Shade</label>
-                <input
-                  type="text"
-                  value={shade}
-                  onChange={(e) => setShade(e.target.value)}
-                  className={inputClass}
-                />
+            <div>
+              <label className={labelClass}>Priority</label>
+              <select
+                value={priority}
+                onChange={(e) => setPriority(e.target.value)}
+                className={inputClass}
+              >
+                <option value="NORMAL">Normal Turnaround</option>
+                <option value="URGENT">Urgent</option>
+                <option value="RUSH">Rush Priority</option>
+              </select>
+            </div>
+            <div className="sm:col-span-2">
+              <label className={labelClass}>VITA Shade Selection</label>
+              <div className="flex flex-wrap items-center gap-1.5 mb-2">
+                {VITA_SHADES.map((sh) => (
+                  <button
+                    key={sh}
+                    type="button"
+                    onClick={() => setShade(sh)}
+                    className={`rounded-lg border px-2.5 py-1 text-xs font-mono font-bold cursor-pointer ${
+                      shade === sh
+                        ? "border-[#0B63CE] bg-[#0B63CE] text-white"
+                        : "border-[#CBD5E1] bg-[#F7F9FC] text-[#0A2540]"
+                    }`}
+                  >
+                    {sh}
+                  </button>
+                ))}
               </div>
-              <div>
-                <label className={labelClass}>Priority</label>
-                <select
-                  value={priority}
-                  onChange={(e) => setPriority(e.target.value)}
-                  className={inputClass}
-                >
-                  <option value="NORMAL">Normal</option>
-                  <option value="URGENT">Urgent</option>
-                  <option value="RUSH">Rush</option>
-                </select>
-              </div>
+              <input
+                type="text"
+                value={shade}
+                onChange={(e) => setShade(e.target.value)}
+                placeholder="Custom shade / stump shade notes"
+                className={inputClass}
+              />
             </div>
             <div>
               <label className={labelClass}>Expected Delivery Date</label>
@@ -599,12 +749,12 @@ export default function LaboratoryPage() {
             </div>
           </div>
           <div>
-            <label className={labelClass}>Clinical Instructions</label>
+            <label className={labelClass}>Clinical & Margin Instructions</label>
             <textarea
               rows={2}
               value={clinicalInstructions}
               onChange={(e) => setClinicalInstructions(e.target.value)}
-              placeholder="Margin design, occlusion clearance, pontic contour..."
+              placeholder="Margin design, occlusal clearance, pontic contour, metal/zirconia alloy..."
               className={inputClass}
             />
           </div>
@@ -613,7 +763,7 @@ export default function LaboratoryPage() {
               Cancel
             </Button>
             <Button type="submit" loading={savingCase}>
-              Create Lab Case
+              Create Work Order
             </Button>
           </div>
         </form>
@@ -625,8 +775,8 @@ export default function LaboratoryPage() {
         onClose={() => setLabModalOpen(false)}
         title="Partner Dental Laboratories"
       >
-        <div className="space-y-4 text-xs">
-          <form onSubmit={handleAddPartnerLab} className="space-y-2 rounded-xl bg-[#F7F9FC] p-3">
+        <div className="space-y-4 text-sm">
+          <form onSubmit={handleAddPartnerLab} className="space-y-3 rounded-xl bg-[#F7F9FC] p-4">
             <p className="font-bold text-[#0A2540]">Register Partner Laboratory</p>
             <input
               type="text"
@@ -667,10 +817,10 @@ export default function LaboratoryPage() {
 
           <div className="divide-y divide-[#F1F5F9]">
             {labs.map((l) => (
-              <div key={l.id} className="py-2 flex justify-between">
+              <div key={l.id} className="py-2.5 flex justify-between items-center">
                 <div>
                   <p className="font-semibold text-[#0A2540]">{l.name}</p>
-                  <p className="text-[#475569]">
+                  <p className="text-xs text-[#475569]">
                     {l.contactPerson || "—"} · {l.phone || "No phone"}
                   </p>
                 </div>
@@ -681,7 +831,7 @@ export default function LaboratoryPage() {
         </div>
       </Modal>
 
-      {/* Manage Active Lab Case Modal (Workflow, Finance, Attachments, History) */}
+      {/* Manage Active Lab Case Modal */}
       <Modal
         open={Boolean(activeCase)}
         onClose={() => setActiveCase(null)}
@@ -689,29 +839,94 @@ export default function LaboratoryPage() {
         maxWidth="max-w-3xl"
       >
         {activeCase && (
-          <div className="space-y-6 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F7F9FC] p-3">
+          <div className="space-y-6 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F7F9FC] border border-[#E2E8F0] p-4">
               <div>
-                <p className="font-bold text-[#0A2540]">{activeCase.procedure}</p>
-                <p className="text-[#475569]">
+                <p className="font-bold text-base text-[#0A2540]">{activeCase.procedure}</p>
+                <p className="text-xs text-[#475569]">
                   {activeCase.laboratoryName} · Teeth: {activeCase.teeth || "—"} · Shade:{" "}
-                  {activeCase.shade || "—"}
+                  {activeCase.shade || "—"} · Priority: {activeCase.priority}
                 </p>
               </div>
-              <Button size="sm" variant="secondary" onClick={() => window.print()}>
-                <Printer className="h-3.5 w-3.5" /> Print Case Form
-              </Button>
+              <div className="no-print flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() =>
+                    downloadLabOrderPdf({
+                      caseNumber: activeCase.caseNumber,
+                      caseType: activeCase.caseType,
+                      procedure: activeCase.procedure,
+                      teeth: activeCase.teeth,
+                      shade: activeCase.shade,
+                      priority: activeCase.priority,
+                      laboratoryName: activeCase.laboratoryName,
+                      submissionDate: activeCase.submissionDate,
+                      expectedDelivery: activeCase.expectedDelivery,
+                      patientName: activeCase.patient.fullName,
+                      patientCode: activeCase.patient.patientCode,
+                      dentistName: activeCase.dentist.fullName,
+                      clinicalInstructions: activeCase.clinicalInstructions,
+                      laboratoryNotes: activeCase.laboratoryNotes,
+                    })
+                  }
+                >
+                  <Download className="h-3.5 w-3.5" /> Work Order PDF
+                </Button>
+                <Button size="sm" variant="secondary" onClick={() => window.print()}>
+                  <Printer className="h-3.5 w-3.5" /> Print
+                </Button>
+              </div>
+            </div>
+
+            {/* Visual Stage Progress Stepper */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-[#64748B]">
+                  Fabrication & Delivery Progress
+                </span>
+                {suggestedNextStage && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={(e) => handleUpdateCase(e, suggestedNextStage)}
+                  >
+                    Advance to {suggestedNextStage.replace(/_/g, " ")}{" "}
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Button>
+                )}
+              </div>
+              <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
+                {LAB_PIPELINE.map((st, idx) => {
+                  const done = activeStageIndex >= idx;
+                  const current = activeCase.status === st;
+                  return (
+                    <div
+                      key={st}
+                      className={`rounded-lg px-2 py-1.5 text-[11px] font-semibold text-center border ${
+                        current
+                          ? "bg-[#0B63CE] text-white border-[#0B63CE]"
+                          : done
+                          ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                          : "bg-[#F7F9FC] text-[#64748B] border-[#E2E8F0]"
+                      }`}
+                    >
+                      {st.replace(/_/g, " ")}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
 
             {activeCase.clinicalInstructions && (
-              <div className="rounded-xl border border-blue-200 bg-[#EAF2FD]/60 p-3">
+              <div className="rounded-xl border border-blue-200 bg-[#EAF2FD]/60 p-3.5 text-sm">
                 <p className="font-semibold text-[#0A2540]">Clinical Instructions:</p>
                 <p className="text-[#475569] mt-0.5">{activeCase.clinicalInstructions}</p>
               </div>
             )}
 
-            {/* Status & Cost Update */}
-            <form onSubmit={handleUpdateCase} className="space-y-3 border-b border-[#E2E8F0] pb-4">
+            {/* Status, Specifications & Cost Update */}
+            <form onSubmit={(e) => handleUpdateCase(e)} className="space-y-3 border-b border-[#E2E8F0] pb-5">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
                   <label className={labelClass}>Workflow Stage</label>
@@ -728,6 +943,48 @@ export default function LaboratoryPage() {
                   </select>
                 </div>
                 <div>
+                  <label className={labelClass}>Partner Lab</label>
+                  <select
+                    value={editLabId}
+                    onChange={(e) => setEditLabId(e.target.value)}
+                    className={inputClass}
+                  >
+                    <option value="">Unassigned</option>
+                    {labs.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className={labelClass}>Expected Delivery</label>
+                  <input
+                    type="date"
+                    value={editExpected}
+                    onChange={(e) => setEditExpected(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Teeth (FDI)</label>
+                  <input
+                    type="text"
+                    value={editTeeth}
+                    onChange={(e) => setEditTeeth(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Shade (VITA)</label>
+                  <input
+                    type="text"
+                    value={editShade}
+                    onChange={(e) => setEditShade(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
                   <label className={labelClass}>Actual Lab Cost (ETB)</label>
                   <input
                     type="number"
@@ -738,6 +995,8 @@ export default function LaboratoryPage() {
                     className={inputClass}
                   />
                 </div>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className={labelClass}>Stage Transition Note</label>
                   <input
@@ -748,28 +1007,29 @@ export default function LaboratoryPage() {
                     className={inputClass}
                   />
                 </div>
-              </div>
-              <div>
-                <label className={labelClass}>Laboratory Technician Notes</label>
-                <input
-                  type="text"
-                  value={labNotesEdit}
-                  onChange={(e) => setLabNotesEdit(e.target.value)}
-                  className={inputClass}
-                />
+                <div>
+                  <label className={labelClass}>Laboratory Technician Notes</label>
+                  <input
+                    type="text"
+                    value={labNotesEdit}
+                    onChange={(e) => setLabNotesEdit(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
               </div>
               <Button type="submit" size="sm">
-                Save Stage & Cost Update
+                Save Case Updates
               </Button>
             </form>
 
             {/* Lab Financial Payments */}
-            <div className="space-y-2 border-b border-[#E2E8F0] pb-4">
+            <div className="space-y-3 border-b border-[#E2E8F0] pb-5">
               <p className="font-bold text-[#0A2540] flex items-center gap-1.5">
-                <CreditCard className="h-3.5 w-3.5 text-[#0B63CE]" /> Lab Charge Payments (Paid:{" "}
-                {fmtEtb(activeCase.paidEtb)} / {fmtEtb(activeCase.actualCostEtb || activeCase.estimatedCostEtb)})
+                <CreditCard className="h-4 w-4 text-[#0B63CE]" /> Lab Charge Payments (Paid:{" "}
+                {fmtEtb(activeCase.paidEtb)} /{" "}
+                {fmtEtb(activeCase.actualCostEtb || activeCase.estimatedCostEtb)})
               </p>
-              <form onSubmit={handleLabPayment} className="flex flex-wrap gap-2">
+              <form onSubmit={handleLabPayment} className="grid grid-cols-1 gap-2 sm:grid-cols-12">
                 <input
                   type="number"
                   required
@@ -778,24 +1038,36 @@ export default function LaboratoryPage() {
                   placeholder="Amount (ETB)"
                   value={payAmount}
                   onChange={(e) => setPayAmount(e.target.value)}
-                  className="w-36 rounded-xl border border-[#CBD5E1] bg-[#F7F9FC] px-3 py-1.5"
+                  className={`${inputClass} sm:col-span-3`}
                 />
+                <select
+                  value={payMethod}
+                  onChange={(e) => setPayMethod(e.target.value)}
+                  className={`${inputClass} sm:col-span-3`}
+                >
+                  {PAYMENT_METHODS.map((m) => (
+                    <option key={m.value} value={m.value}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
                 <input
                   type="text"
-                  placeholder="Transfer Reference #"
+                  placeholder="Transfer / Receipt Ref #"
                   value={payRef}
                   onChange={(e) => setPayRef(e.target.value)}
-                  className="flex-1 min-w-40 rounded-xl border border-[#CBD5E1] bg-[#F7F9FC] px-3 py-1.5"
+                  className={`${inputClass} sm:col-span-3`}
                 />
-                <Button type="submit" size="sm" variant="navy">
+                <Button type="submit" size="sm" variant="navy" className="sm:col-span-3">
                   Pay Lab & Log Expense
                 </Button>
               </form>
               {activeCase.payments.length > 0 && (
                 <div className="space-y-1 pt-1">
                   {activeCase.payments.map((p) => (
-                    <p key={p.id} className="font-mono text-[11px] text-[#475569]">
-                      {new Date(p.paidAt).toLocaleDateString()} · {fmtEtb(p.amountEtb)} ({p.method})
+                    <p key={p.id} className="font-mono text-xs text-[#475569]">
+                      {new Date(p.paidAt).toLocaleDateString()} · {fmtEtb(p.amountEtb)} (
+                      {p.method.replace(/_/g, " ")})
                       {p.referenceNumber ? ` · Ref: ${p.referenceNumber}` : ""} · by{" "}
                       {p.paidBy.fullName}
                     </p>
@@ -805,9 +1077,9 @@ export default function LaboratoryPage() {
             </div>
 
             {/* Attachments */}
-            <div className="space-y-2 border-b border-[#E2E8F0] pb-4">
+            <div className="space-y-2 border-b border-[#E2E8F0] pb-5">
               <p className="font-bold text-[#0A2540] flex items-center gap-1.5">
-                <Paperclip className="h-3.5 w-3.5 text-[#0B63CE]" /> Case Photos & Scans
+                <Paperclip className="h-4 w-4 text-[#0B63CE]" /> Case Photos, Impressions & Scans
               </p>
               <form onSubmit={handleUploadAttachment} className="flex flex-wrap gap-2">
                 <input
@@ -815,12 +1087,12 @@ export default function LaboratoryPage() {
                   placeholder="Title (e.g., Pre-prep photo)"
                   value={attTitle}
                   onChange={(e) => setAttTitle(e.target.value)}
-                  className="flex-1 min-w-36 rounded-xl border border-[#CBD5E1] bg-[#F7F9FC] px-3 py-1.5"
+                  className="flex-1 min-w-36 rounded-xl border border-[#CBD5E1] bg-[#F7F9FC] px-3 py-2 text-sm"
                 />
                 <select
                   value={attType}
                   onChange={(e) => setAttType(e.target.value)}
-                  className="rounded-xl border border-[#CBD5E1] bg-[#F7F9FC] px-2.5 py-1.5"
+                  className="rounded-xl border border-[#CBD5E1] bg-[#F7F9FC] px-3 py-2 text-sm"
                 >
                   <option value="BEFORE_PHOTO">Before Photo</option>
                   <option value="AFTER_PHOTO">After Photo</option>
@@ -832,7 +1104,7 @@ export default function LaboratoryPage() {
                   required
                   accept="image/jpeg,image/png,image/webp,application/pdf"
                   onChange={(e) => setAttFile(e.target.files?.[0] || null)}
-                  className="rounded-xl border border-[#CBD5E1] bg-[#F7F9FC] px-2.5 py-1"
+                  className="rounded-xl border border-[#CBD5E1] bg-[#F7F9FC] px-2.5 py-1.5 text-sm"
                 />
                 <Button type="submit" size="sm" variant="secondary">
                   <FilePlus2 className="h-3.5 w-3.5" /> Upload
@@ -845,7 +1117,7 @@ export default function LaboratoryPage() {
                     href={`/api/app/laboratory/attachments/${att.id}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#E2E8F0] bg-[#F7F9FC] px-2.5 py-1 text-[11px] font-semibold text-[#0B63CE] hover:underline"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#E2E8F0] bg-[#F7F9FC] px-3 py-1.5 text-xs font-semibold text-[#0B63CE] hover:underline"
                   >
                     [{att.attachmentType}] {att.title}
                   </a>
@@ -856,9 +1128,9 @@ export default function LaboratoryPage() {
             {/* Status History Timeline */}
             <div className="space-y-1.5">
               <p className="font-bold text-[#0A2540]">Audit & Status History</p>
-              <div className="max-h-40 overflow-y-auto divide-y divide-[#F1F5F9]">
+              <div className="max-h-44 overflow-y-auto divide-y divide-[#F1F5F9]">
                 {activeCase.statusHistory.map((h) => (
-                  <div key={h.id} className="py-1.5 flex justify-between gap-2">
+                  <div key={h.id} className="py-2 flex justify-between gap-2 text-xs">
                     <div>
                       <span className="font-semibold text-[#0A2540]">
                         {h.fromStatus ? `${h.fromStatus} → ` : ""}
@@ -870,7 +1142,7 @@ export default function LaboratoryPage() {
                         · {h.changedBy?.fullName || "System"}
                       </span>
                     </div>
-                    <span className="font-mono text-[10px] text-[#64748B]">
+                    <span className="font-mono text-[#64748B]">
                       {new Date(h.changedAt).toLocaleString()}
                     </span>
                   </div>

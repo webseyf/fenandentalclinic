@@ -8,13 +8,22 @@ export async function GET() {
     const [prescriptions, patients] = await Promise.all([
       prisma.prescription.findMany({
         include: {
-          patient: { select: { id: true, patientCode: true, fullName: true } },
+          patient: {
+            select: {
+              id: true,
+              patientCode: true,
+              fullName: true,
+              phone: true,
+              dateOfBirth: true,
+              allergies: true,
+            },
+          },
           prescriber: { select: { fullName: true, specialty: true } },
         },
         orderBy: { issuedAt: "desc" },
       }),
       prisma.patient.findMany({
-        select: { id: true, patientCode: true, fullName: true },
+        select: { id: true, patientCode: true, fullName: true, phone: true },
         orderBy: { fullName: "asc" },
       }),
     ]);

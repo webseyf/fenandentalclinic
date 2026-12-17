@@ -6,6 +6,7 @@ import Link from "next/link";
 import {
   ArrowLeft,
   AlertTriangle,
+  Download,
   Edit3,
   Lock,
   Plus,
@@ -22,6 +23,7 @@ import {
   inputClass,
   labelClass,
 } from "@/components/ui/ClinicUI";
+import { downloadPatientRecordPdf, downloadPrescriptionPdf } from "@/lib/pdf-export";
 
 interface PatientDetail {
   id: string;
@@ -83,8 +85,9 @@ interface PatientDetail {
     dosage: string;
     frequency: string;
     duration: string;
+    instructions?: string | null;
     issuedAt: string;
-    prescriber: { fullName: string };
+    prescriber: { fullName: string; specialty?: string | null };
   }[];
   documents: {
     id: string;
@@ -280,12 +283,18 @@ export default function PatientDetailPage() {
             {patient.address || "Addis Ababa"}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="secondary"
+            onClick={() => downloadPatientRecordPdf({ patient })}
+          >
+            <Download className="h-4 w-4" /> Download Full Record (PDF)
+          </Button>
           <Button variant="secondary" onClick={() => window.print()}>
-            <Printer className="h-3.5 w-3.5" /> Print Chart
+            <Printer className="h-4 w-4" /> Print Chart
           </Button>
           <Button onClick={openEditProfile}>
-            <Edit3 className="h-3.5 w-3.5" /> Edit Profile & Alerts
+            <Edit3 className="h-4 w-4" /> Edit Profile & Alerts
           </Button>
         </div>
       </div>
@@ -556,7 +565,7 @@ export default function PatientDetailPage() {
       )}
 
       {tab === "overview" && (
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 text-xs">
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 text-sm">
           <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 space-y-2">
             <h2 className="text-base font-bold text-[#0A2540]">
               Medical & Dental Background
@@ -596,9 +605,38 @@ export default function PatientDetailPage() {
           </div>
 
           <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 space-y-2">
-            <h2 className="text-base font-bold text-[#0A2540]">
-              Prescriptions ({patient.prescriptions.length})
-            </h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-[#0A2540]">
+                Prescriptions ({patient.prescriptions.length})
+              </h2>
+              {patient.prescriptions.length > 0 && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() =>
+                    downloadPrescriptionPdf({
+                      patientName: patient.fullName,
+                      patientCode: patient.patientCode,
+                      patientPhone: patient.phone,
+                      patientDob: patient.dateOfBirth,
+                      allergies: patient.allergies,
+                      prescriptions: patient.prescriptions.map((rx) => ({
+                        medication: rx.medication,
+                        dosage: rx.dosage,
+                        frequency: rx.frequency,
+                        duration: rx.duration,
+                        instructions: rx.instructions,
+                        issuedAt: rx.issuedAt,
+                        prescriberName: rx.prescriber.fullName,
+                        prescriberSpecialty: rx.prescriber.specialty,
+                      })),
+                    })
+                  }
+                >
+                  <Download className="h-3.5 w-3.5" /> Download Rx PDF
+                </Button>
+              )}
+            </div>
             {patient.prescriptions.length === 0 ? (
               <p className="text-[#475569]">No prescriptions recorded.</p>
             ) : (
